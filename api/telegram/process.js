@@ -8,7 +8,9 @@ module.exports=async function(req,res){
   if(webhook?req.method!=='POST':!['POST','GET'].includes(req.method))return apiError(res,405,'METHOD_NOT_ALLOWED');
   try{
     if(webhook){
-      if(!safeEqual(req.headers['x-telegram-bot-api-secret-token'],process.env.TELEGRAM_WEBHOOK_SECRET))return apiError(res,401,'WEBHOOK_UNAUTHORIZED');
+      const nativeAuthorized=safeEqual(req.headers['x-telegram-bot-api-secret-token'],process.env.TELEGRAM_WEBHOOK_SECRET);
+      const cloudAuthorized=safeEqual(req.headers['x-krug-serverless-secret'],process.env.TG_SERVERLESS_BRIDGE_SECRET);
+      if(!nativeAuthorized&&!cloudAuthorized)return apiError(res,401,'WEBHOOK_UNAUTHORIZED');
       requireSecret();
       const body=readJsonBody(req);
       if(!body||!Number.isSafeInteger(body.update_id))return apiError(res,400,'INVALID_UPDATE');
