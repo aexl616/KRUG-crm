@@ -1400,8 +1400,7 @@ function availableOutsideBudget() {
   return payoutTotalsFromBudget().available;
 }
 
-function servicePriceRule(serviceName) {
-  const stateCatalogItem = serviceByName(serviceName);
+function servicePriceRule(serviceName, stateCatalogItem = serviceByName(serviceName)) {
   if (stateCatalogItem?.pricingType === 'hourly') {
     const price = calculateHourlyServicePrice(stateCatalogItem, 1).totalPrice;
     return {mode:'manual',price,min:0,hint:'Почасовая услуга: в записи выберите длительность. Отдельная оплата фиксирует фактически полученную сумму.'};
@@ -3031,7 +3030,8 @@ function renderPayments() {
   const payment = state.payments.find((item) => item.id === editingPaymentId) || {};
   const selectedService = payment.service || catalogServices()[0]?.name || "";
   const selectablePaymentServices = catalogServices().filter((service) => service.active !== false || service.name === selectedService);
-  const priceRule = servicePriceRule(selectedService);
+  const selectedPaymentId = payment.serviceId || state.bookings.find(b=>b.id===payment.bookingId)?.serviceId || serviceByName(selectedService)?.id;
+  const priceRule = servicePriceRule(selectedService,serviceById(selectedPaymentId));
   const amountValue = payment.amount || priceRule.price || "";
   const defaultUser = currentUser()?.name || state.users[0]?.name || "";
   const selectedSoundEngineer = payment.soundEngineer || payment.employee || defaultUser;
@@ -3088,7 +3088,7 @@ function renderPayments() {
                 .map((group) => {
                   const options = selectablePaymentServices
                     .filter((service) => service.categoryId === group.id)
-                    .map((service) => `<option value="${service.name}" ${selectedService === service.name ? "selected" : ""}>${service.name}</option>`)
+                    .map((service) => `<option data-service-id="${service.id}" value="${service.name}" ${selectedPaymentId === service.id ? "selected" : ""}>${service.name}</option>`)
                     .join("");
                   return options ? `<optgroup label="${group.name}">${options}</optgroup>` : "";
                 })
@@ -4001,7 +4001,8 @@ function bookingFromForm(data) {
     updatedAt: now,
     autoReason: data.status==="отменено" ? existing?.autoReason : undefined,
     statusHistory: existing?.statusHistory || [],
-    ...pricing
+    ...pricing,
+    ...(service.id==='svc-mixing'?mixingQuote(data,service,existing):{mixing:null})
   };
 }
 
@@ -4069,6 +4070,8 @@ function paymentFromBooking(booking) {
     date: booking.date,
     client: booking.clientName || booking.client,
     service: serviceName,
+    serviceId: booking.serviceId,
+    mixing: booking.mixing || null,
     amount: Number(booking.amount || 0),
     method: "По записи",
     comment: booking.comment ? `Запись: ${booking.comment}` : "Запись завершена",
@@ -4803,6 +4806,12 @@ function bindViewEvents() {
   });
 
   document.querySelector("#serviceSelect")?.addEventListener("change", (event) => {
+    const chosen=serviceById(event.target.selectedOptions[0]?.dataset.serviceId);
+    if(chosen){
+      applyBookingServiceFields(chosen,event.target.form);
+      document.getElementById('priceHint').textContent=servicePriceRule(chosen.name,chosen).hint;
+      return;
+    }
     const service = serviceById(event.target.value) || serviceByName(event.target.value);
     applyServicePrice(service?.name || event.target.value);
   });
@@ -5002,12 +5011,13 @@ function bindViewEvents() {
     event.preventDefault();
     if (!canViewPayment()) return;
     const data = Object.fromEntries(new FormData(event.target));
-    const priceRule = servicePriceRule(data.service);
+    const chosen=serviceById(event.target.elements.service.selectedOptions[0]?.dataset.serviceId);
+    const priceRule = servicePriceRule(data.service,chosen);
     let amount = Number(data.amount);
     if (priceRule.mode === "fixed") {
       amount = priceRule.price;
     }
-    if (amount < priceRule.min) {
+    if (chosen?.id!=='svc-mixing' && amount < priceRule.min) {
       alert(`Минимальная сумма для этой услуги: ${money(priceRule.min)}`);
       applyServicePrice(data.service);
       return;
@@ -5016,13 +5026,19 @@ function bindViewEvents() {
     const soundEngineer = ["recording", "studioProduction"].includes(paymentCategoryKey) ? data.soundEngineer : "";
     const performer = paymentCategoryKey === "online" ? data.performer : "";
     const previousPayment = state.payments.find((item) => item.id === data.id);
+    let mix=null;
+    if(chosen?.id==='svc-mixing'){
+      try{mix=mixingQuote(data,chosen,previousPayment)}catch(error){alert(error.message);return}
+    }
     const payment = {
       ...previousPayment,
       id: data.id || crypto.randomUUID(),
       date: data.date,
       client: data.client.trim(),
       service: data.service,
-      amount,
+      serviceId: chosen?.id,
+      mixing: mix?.mixing || null,
+      amount: mix?.amount ?? amount,
       method: data.method,
       comment: data.comment.trim(),
       soundEngineer,

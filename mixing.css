@@ -1,0 +1,27 @@
+#app .mix-options{display:grid;grid-column:1/-1;min-width:0;margin:0;padding:6px 14px 12px;border:1px solid #404045;border-radius:14px;gap:0}
+#app .mix-options legend{font-weight:600;font-size:14px;color:#fafafa;padding:0 6px}
+#app .mix-options label{display:flex!important;align-items:center;gap:10px;min-height:44px;margin:0;cursor:pointer;font-size:14px!important}
+#app .mix-options input[type=checkbox]{width:19px!important;height:19px!important;min-height:19px!important;min-width:19px;accent-color:#ff713d;appearance:auto;margin:0}
+#app .mix-options b{margin-left:auto;color:#ff946a;white-space:nowrap;font-size:13px}
+#app .mix-options .mix-people{padding:10px 0;border-block:1px solid #ffffff16}
+#app .mix-people small{display:block;color:#aaa;font-size:12px;margin-top:3px}
+#app .mix-people input{width:80px!important;flex:none;margin-left:auto}
+#app .mix-options output{color:#ff915d;font-weight:650;font-size:15px;text-align:right;padding-top:10px}
+#app .krug-service-settings :is(.krug-settings-panel,.krug-service-groups,.krug-service-group,.list,.studio-fold,.ux-field-label,.hourly-service-row,.field){min-width:0;max-width:100%}
+body #app .krug-service-settings form:is(.krug-category-row,.service-edit-row){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-items:end;gap:12px!important;padding:12px!important;width:100%!important;min-width:0}
+#app .krug-service-settings form :is(input:not([type=checkbox]),select){width:100%!important;min-width:0!important;max-width:100%;min-height:42px}
+#app .krug-service-settings .ux-field-label{display:grid;gap:5px;text-align:left;white-space:normal;font-size:13px;color:#b8bbc0}
+body #app .krug-service-settings .krug-category-actions{grid-column:1/-1!important;width:100%!important;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px}
+body #app .krug-service-settings form button:is(.icon-btn,.btn){display:flex!important;align-items:center;justify-content:center;min-height:44px!important;height:auto!important;min-width:0!important;width:100%!important;max-width:none!important;margin:0!important;font-size:14px!important;padding:9px 5px!important;border-radius:10px!important;white-space:normal!important;line-height:1.25}
+body #app .krug-service-settings form button.icon-btn:before{content:none!important}
+body #app .krug-service-settings form :is([data-save-service-group],[data-save-service-item]){background:#ff6836!important;color:#150e09!important;border:none!important;font-weight:650}
+body #app .krug-service-settings form :is([data-delete-service-group],[data-delete-service-item]){color:#ff9288!important;background:#2c1e20!important;border:1px solid #603738!important}
+#app .krug-service-settings .mini-check{min-height:42px;display:flex;align-items:center;gap:8px}
+#app .krug-service-settings .hourly-tier-grid{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))!important;gap:10px}
+#app .krug-service-settings .hourly-tier-grid label{min-width:0}
+#app .krug-service-settings .krug-settings-panel{container-type:inline-size}
+@container(max-width:500px){
+ #app .krug-service-settings .service-edit-row>.ux-field-label:nth-child(-n+2){grid-column:1/-1!important}
+ #app .krug-service-settings .krug-category-row>:first-child{grid-column:1/-1!important}
+ #app .krug-service-settings :is(.hourly-service-row,.krug-add-details) .form-grid{grid-template-columns:minmax(0,1fr)!important}
+}

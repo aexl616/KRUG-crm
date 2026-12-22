@@ -108,6 +108,7 @@ function studioTabs(){
     if(view==='bookings')document.querySelectorAll('.krug-nav [data-view=calendar],.mobile-tabs [data-view=calendar]').forEach(n=>n.classList.add('active'));
     const form=$('#bookingModalForm');
     if(form)quickForm(form);
+    document.querySelectorAll('#bookingModalForm,#bookingForm,#paymentForm').forEach(setupMixing);
     if(view==='settings'){
       fold($('#userForm')?.closest('section'),'＋ Добавить сотрудника');
       document.querySelectorAll('.krug-service-group form[data-service-item-row]').forEach(form=>{

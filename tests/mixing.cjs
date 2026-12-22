@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const {mixingQuote:quote}=vm.runInNewContext(fs.readFileSync(require.resolve('../mixing.js'),'utf8')+';({mixingQuote})');
+const service={id:'svc-mixing',price:2500};
+assert.equal(quote({},service).amount,2500);
+assert.equal(quote({mixPeople:4},service).amount,4500);
+const data={mixVocal:'on',mixLong:'on',mixStems:'on',mixPeople:'4'};
+const old={...quote(data,service),serviceId:service.id};
+assert.equal(old.amount,6000);
+service.price=5000;
+assert.equal(quote(data,service,old).amount,6000);
+assert.equal(quote({},service,old).amount,2500);
+assert.equal(quote(data,service).amount,8500);
+for(const mixPeople of [-1,1.5,'NaN'])assert.throws(()=>quote({mixPeople},service));
