@@ -12,14 +12,16 @@
  }
  new ResizeObserver(fit).observe(document.body);
  document.fonts.ready.then(fit);
- const key="krug.card."+ (tg.getTelegramUser()?.id || "guest");
- let digits=String(Math.floor(Math.random()*10000)).padStart(4,"0");
- try {
-   const saved=localStorage.getItem(key);
-   if (/^[0-9]{4}$/.test(saved)) digits=saved;
-   else localStorage.setItem(key,digits);
- } catch {}
- $("digits").textContent=digits;
+ // Decorative only. A stable pseudo-random number follows the Telegram account.
+ function cardDigits(user){
+   if(!user?.id)return "••••";
+   if(user.username?.toLowerCase()==="ae_xl")return "0001";
+   let seed=2166136261;
+   for(const digit of String(user.id))seed=Math.imul(seed^digit.charCodeAt(0),16777619);
+   seed=Math.imul(seed^(seed>>>16),0x45d9f3b);
+   return String(2+((seed^(seed>>>16))>>>0)%9998).padStart(4,"0");
+ }
+ $("digits").textContent=cardDigits(tg.getTelegramUser());
  const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
  function manager(){
    const link=node('a','Написать менеджеру');
