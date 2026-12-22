@@ -273,6 +273,24 @@ function durationFromServiceName(serviceName) {
 function normalizeState(nextState) {
   const normalized = normalizeLegacyState(nextState);
   const migrated = KrugHourly.migrateCatalog(normalized);
+  // Keep old IDs for previously booked services and payments.
+  if (!migrated.workHourCatalogV1) {
+    for (const item of migrated.serviceItems) {
+      if (item.categoryId === 'extra' ||
+          ['hourly-morning','svc-multitrack','svc-vocal'].includes(item.id) ||
+          /^(утренняя запись|утро запись|запись утро|мультитрек|мультитек|коррекция вокала|запись (утро )?доп[.]? час)$/i.test(item.name.trim())) {
+        item.archived = true;
+        item.active = false;
+      }
+    }
+    const work = migrated.serviceItems.find(item=>item.id==='svc-work-hour'||item.name.trim().toLowerCase()==='час работы');
+    const group = migrated.serviceGroups.find(g=>g.id==='recording') || migrated.serviceGroups.find(g=>g.id!=='extra');
+    const entry = {name:'Час работы',categoryId:group?.id || 'recording',price:1800,duration:'1 час',order:99,mode:'fixed',active:true,archived:false,pricingType:'fixed'};
+    if(work)Object.assign(work,entry);
+    else migrated.serviceItems.push({id:'svc-work-hour',...entry});
+    migrated.workHourCatalogV1=true;
+  }
+  migrated.services=migrated.serviceItems.filter(item=>!item.archived&&!item.hourlyReplacedBy).map(item=>item.name);
   // Existing booking snapshots take precedence over catalog defaults on every load.
   migrated.bookings = migrated.bookings.map((booking, index) => {
     const previous = (nextState.bookings || [])[index] || {};
@@ -2235,11 +2253,11 @@ function bookingEmployeeOptions(selectedName = "") {
 }
 
 function catalogGroups() {
-  return [...(state.serviceGroups || [])].sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+  return [...(state.serviceGroups || [])].filter(g=>g.id!=="extra").sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
 }
 
 function catalogServices() {
-  return [...(state.serviceItems || [])].filter(service => !service.hourlyReplacedBy).sort((a, b) => {
+  return [...(state.serviceItems || [])].filter(service => !service.hourlyReplacedBy && !service.archived && service.categoryId!=="extra").sort((a, b) => {
     const groupA = catalogGroups().find((group) => group.id === a.categoryId)?.order || 99;
     const groupB = catalogGroups().find((group) => group.id === b.categoryId)?.order || 99;
     return groupA - groupB || Number(a.order || 0) - Number(b.order || 0);
@@ -3030,7 +3048,10 @@ function renderPayments() {
   const payment = state.payments.find((item) => item.id === editingPaymentId) || {};
   const selectedService = payment.service || catalogServices()[0]?.name || "";
   const selectablePaymentServices = catalogServices().filter((service) => service.active !== false || service.name === selectedService);
-  const selectedPaymentId = payment.serviceId || state.bookings.find(b=>b.id===payment.bookingId)?.serviceId || serviceByName(selectedService)?.id;
+  const linkedService = serviceById(payment.serviceId || state.bookings.find(b=>b.id===payment.bookingId)?.serviceId);
+  const selectedItem = linkedService?.name===selectedService ? linkedService : serviceByName(selectedService);
+  const selectedPaymentId = selectedItem?.id;
+  const historicalPayment = payment.id && selectedItem && !selectablePaymentServices.some(item=>item.id===selectedPaymentId);
   const priceRule = servicePriceRule(selectedService,serviceById(selectedPaymentId));
   const amountValue = payment.amount || priceRule.price || "";
   const defaultUser = currentUser()?.name || state.users[0]?.name || "";
@@ -3084,6 +3105,7 @@ function renderPayments() {
           <div class="field full">
             <label>Услуга</label>
             <select name="service" id="serviceSelect" required>
+              ${historicalPayment ? `<option selected data-service-id="${escapeSettingsText(selectedPaymentId)}" value="${escapeSettingsText(selectedService)}">${escapeSettingsText(selectedService)} · архив</option>` : ""}
               ${catalogGroups()
                 .map((group) => {
                   const options = selectablePaymentServices
@@ -3097,7 +3119,7 @@ function renderPayments() {
           </div>
           <div class="field">
             <label>Сумма</label>
-            <input name="amount" id="amountInput" type="number" min="${priceRule.min}" step="1" required value="${amountValue}" ${priceRule.mode === "fixed" ? "readonly" : ""} />
+            <input name="amount" id="amountInput" type="number" min="${historicalPayment?0:priceRule.min}" step="1" required value="${amountValue}" ${priceRule.mode === "fixed" ? "readonly" : ""} />
             <span class="field-note" id="priceHint">${priceRule.hint}</span>
           </div>
           <div class="field">
@@ -5014,10 +5036,13 @@ function bindViewEvents() {
     const chosen=serviceById(event.target.elements.service.selectedOptions[0]?.dataset.serviceId);
     const priceRule = servicePriceRule(data.service,chosen);
     let amount = Number(data.amount);
-    if (priceRule.mode === "fixed") {
+    const archivedPayment=chosen?.archived && state.payments.find(p=>p.id===data.id && p.service===data.service);
+    if(archivedPayment){
+      amount=archivedPayment.amount;
+    } else if (priceRule.mode === "fixed") {
       amount = priceRule.price;
     }
-    if (chosen?.id!=='svc-mixing' && amount < priceRule.min) {
+    if (!archivedPayment && chosen?.id!=='svc-mixing' && amount < priceRule.min) {
       alert(`Минимальная сумма для этой услуги: ${money(priceRule.min)}`);
       applyServicePrice(data.service);
       return;
