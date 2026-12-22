@@ -35,15 +35,23 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return apiError(res, 405, 'METHOD_NOT_ALLOWED');
   }
+  const body = readJsonBody(req);
+  if(body?.action==='phoneDispatch' && UUID_RE.test(body.ticket)){
+    try {
+      await require('./_lib/owner-push').dispatch(body.ticket);
+      return res.status(204).end();
+    } catch {return apiError(res,502,'PHONE_UNAVAILABLE')}
+  }
   const token = sessionToken(req);
   if (!UUID_RE.test(token)) return apiError(res, 401, 'CRM_SESSION_REQUIRED', 'Войди в CRM.');
-  const body = readJsonBody(req);
   if (!body) return apiError(res, 400, 'INVALID_JSON');
   const action = String(body.action || 'get');
 
   try {
     let data;
-    if (['clockGet','clockSave','restoreSession'].includes(action)) {
+    if(action==='phone'){
+      data=await require('./_lib/owner-push').manage(token,body);
+    } else if (['clockGet','clockSave','restoreSession'].includes(action)) {
       data = await rpc('krug_studio_clock', {p_session:token,p_args:{
         action, enabled:body.enabled, grace:body.grace, id:body.id
       }});
