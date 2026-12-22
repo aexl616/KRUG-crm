@@ -1,7 +1,7 @@
 @media (max-width:760px) {
   /* Рабочее пространство */
   body #app .app-shell .content {
-    padding:10px 12px calc(88px + env(safe-area-inset-bottom))!important;
+    padding:calc(10px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) calc(112px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))!important;
     min-width:0;
   }
   body #app .krug-topbar {
@@ -31,12 +31,51 @@
   #app :is(.field,.ux-filter,.form-grid,.card,.section){min-width:0;max-width:100%}
   #app :is(.btn,summary,.settings-tabs button,.icon-btn){min-height:42px;touch-action:manipulation}
   body #app .krug-mobile-tabs{
-    display:flex!important;padding:5px 8px calc(5px + env(safe-area-inset-bottom))!important;
-    background:#161719!important;gap:4px;
+    display:flex!important;align-items:center;overflow:visible!important;
+    padding:8px max(6px,env(safe-area-inset-right,0px)) calc(13px + env(safe-area-inset-bottom,0px)) max(6px,env(safe-area-inset-left,0px))!important;
+    background:#161719!important;gap:2px;z-index:10;
+    border-top:1px solid #323437;box-shadow:0 -6px 22px #0002;
   }
-  body #app .krug-mobile-tabs button{flex:1;min-height:54px!important;gap:4px!important;border-radius:12px!important}
-  body #app .krug-mobile-tabs small{font-size:11px!important;line-height:1.2}
-  #app .krug-mobile-tabs button span{font-size:18px;line-height:1}
+  body #app .krug-mobile-tabs button{
+    flex:1 1 0;min-width:0;min-height:60px!important;gap:6px!important;
+    padding:5px 0;border-radius:12px!important;touch-action:manipulation;
+  }
+  body #app .krug-mobile-tabs small{font-size:clamp(10px,2.9vw,12px)!important;line-height:1.2;white-space:nowrap}
+  #app .krug-mobile-tabs button span{font-size:20px;line-height:1}
+  body #app .krug-mobile-tabs .phone-add{
+    position:relative;flex:0 0 52px;width:52px;height:52px;min-height:52px!important;
+    margin:0 5px;top:-11px;border:0;border-radius:50%!important;
+    background:var(--accent,#ff6633);color:#fff;
+    box-shadow:0 0 0 5px #161719,0 5px 14px #0006;
+  }
+  #app .phone-add::before,#app .phone-add::after{
+    content:"";position:absolute;inset:0;margin:auto;background:currentColor;
+    width:22px;height:2.5px;border-radius:4px;
+  }
+  #app .phone-add::after{transform:rotate(90deg)}
+  #app .phone-add:active{transform:scale(.94)}
+  #app #phone-actions{
+    position:fixed;inset:auto 0 calc(96px + env(safe-area-inset-bottom,0px));
+    margin:0 auto;width:min(290px,calc(100vw - 32px));max-width:none;
+    padding:6px;border:1px solid #393b3e;background:#1c1d1f;color:#f5f5f5;
+    border-radius:17px;box-shadow:0 12px 40px #0007;
+  }
+  #app #phone-actions::backdrop{background:#0007}
+  #app #phone-actions button{
+    display:flex;align-items:center;gap:12px;width:100%;min-height:54px;
+    background:transparent;border-radius:11px;color:inherit;font-size:16px;
+    font-weight:550;padding:8px 12px;touch-action:manipulation;
+  }
+  #app #phone-actions button span{
+    display:grid;place-items:center;width:34px;height:34px;
+    border-radius:10px;background:#ff66331c;color:#ff916c;font-size:20px;
+  }
+  #app #phone-actions button:active{background:#323335}
+  #app :is(#phone-actions button,.phone-add):focus-visible{outline:2px solid #ffab8b;outline-offset:1px}
+  @media(max-width:360px){
+    body #app .krug-mobile-tabs .phone-add{flex-basis:46px;width:46px;height:46px;min-height:46px!important;margin:0 2px}
+    body #app .krug-mobile-tabs small{font-size:9.5px!important}
+  }
   body #app .krug-mobile-tabs:has([data-view=calendar].active) [data-ux-menu]{background:transparent!important;color:#aaa!important}
   #app .krug-more-menu{width:calc(100% - 20px);max-width:470px;max-height:85dvh;overflow:auto}
   #app .krug-more-menu nav button{min-height:48px;width:100%}
