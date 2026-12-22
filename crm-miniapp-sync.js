@@ -105,15 +105,15 @@
     for (const remote of remoteClients) {
       if (!remote?.id || !String(remote.name || '').trim()) continue;
       const remoteId = String(remote.id);
-      const existing = byMiniAppId.get(remoteId) || current.find(client => client.id === localClientId(remoteId));
+      const existing = current.find(client => remote.legacyCrmId && client.id === remote.legacyCrmId) || byMiniAppId.get(remoteId) || current.find(client => client.id === localClientId(remoteId));
       const next = {
         ...(existing || {}),
         id: existing?.id || localClientId(remoteId),
         miniAppClientId: remoteId,
-        source: 'miniapp',
-        name: String(remote.name || 'Клиент'),
-        phone: String(remote.phone || ''),
-        telegram: String(remote.telegram || ''),
+        source: existing?.source || (remote.legacyCrmId ? 'crm' : 'miniapp'),
+        name: String(existing?.name || remote.name || 'Клиент'),
+        phone: String(remote.phone || existing?.phone || ''),
+        telegram: String(remote.telegram || existing?.telegram || ''),
         telegramUserId: remote.telegramUserId == null ? null : Number(remote.telegramUserId),
         registeredInApp: remote.registeredInApp === true,
         miniAppCategory: String(remote.category || ''),

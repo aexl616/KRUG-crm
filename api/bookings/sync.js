@@ -22,6 +22,7 @@ module.exports = async function handler(req, res) {
     }
 
     if(body.wallet===true){
+      await supabaseServer('rpc/krug_claim_crm_client',{method:'POST',body:JSON.stringify({p_user_id:telegramUserId,p_name:[telegramUser.first_name,telegramUser.last_name].filter(Boolean).join(' '),p_username:telegramUser.username||null})});
       const wallet=await supabaseServer('rpc/krug_wallet',{method:'POST',body:JSON.stringify({p_telegram_user_id:telegramUserId})});
       res.setHeader('Cache-Control','private, no-store');
       return res.status(200).json({ok:true,wallet});

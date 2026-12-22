@@ -40,7 +40,7 @@
       const payments=payouts.filter(p=>resolvePayout(p)===id && paid(p) && payoutDate(p)<=end && validDate(payoutDate(p)));
       const planned=payouts.filter(p=>resolvePayout(p)===id && p.status==='Запланировано' && (includeFuturePlans || payoutDate(p)<=end));
       // Accruals use the employee's terms, including fixed fees for free sessions.
-      const earned=sum(completed,b=>earning(data,b)), paidTotal=sum(payments,p=>Math.max(0,amount(p.amount))), plannedTotal=sum(planned,p=>Math.max(0,amount(p.amount)));
+      const earned=sum(completed,b=>earning(data,b))+sum((data.payments||[]).filter(p=>p.saleKind==='tip'&&p.employeeId===id&&validDate(p.date)&&p.date<=end),p=>p.tipEmployee), paidTotal=sum(payments,p=>Math.max(0,amount(p.amount))), plannedTotal=sum(planned,p=>Math.max(0,amount(p.amount)));
       const outstanding=Math.max(0,amount(earned-paidTotal));
       const last=[...payments].sort((a,b)=>String(b.paidAt || b.createdAt).localeCompare(String(a.paidAt || a.createdAt)))[0];
       return {id,employee,name:employee?.name || (id?'Удалённый сотрудник':'Без сотрудника'),earned,paid:paidTotal,planned:plannedTotal,outstanding,available:Math.max(0,amount(outstanding-plannedTotal)),reserve:Math.max(outstanding,plannedTotal),overpaid:Math.max(0,amount(paidTotal+plannedTotal-earned)),lastPayout:last || null,completedBookings:completed};
@@ -59,7 +59,8 @@
     const received = b => sum(linked(b).filter(p=>until(p.date)));
     const unpaid = b => Math.max(0,amount(amount(b.amount)-received(b)));
     const employees=employeeRows(data,end,end===today);
-    const revenue=sum(completed),cashIn=sum(actualPayments),expenseTotal=sum(actualExpenses),payoutsPaid=sum(actualPayouts);
+    const saleRevenue=p=>p.saleKind==='tip'?Number(p.tipStudio||0):p.saleKind==='remote'?Number(p.amount||0):0;
+    const revenue=sum(completed)+sum(actualPayments,saleRevenue),cashIn=sum(actualPayments),expenseTotal=sum(actualExpenses),payoutsPaid=sum(actualPayouts);
     const netCash=amount(cashIn-expenseTotal-payoutsPaid);
     const cashBalanceAsOf=amount(sum(payments.filter(p=>until(p.date)))-sum(expenses.filter(e=>until(e.date)))-sum(payouts.filter(p=>paid(p)&&until(payoutDate(p)))));
     const employeeOutstanding=sum(employees,e=>e.outstanding),obligationsReserve=sum(employees,e=>e.reserve);
@@ -79,13 +80,13 @@
     const forecastReserve=sum(currentEmployees,e=>Math.max(amount(e.outstanding+(futureEarnedById.get(e.id)||0)/100),e.planned));
     const missingFutureReserve=[...futureEarnedById].filter(([id])=>!currentEmployees.some(e=>e.id===id)).reduce((n,[,value])=>n+value,0)/100;
     const forecastPayouts=amount(monthPaid+forecastReserve+missingFutureReserve);
-    const forecastRevenue=amount(sum(monthCompleted)+sum(future));
+    const forecastRevenue=amount(sum(monthCompleted)+sum(future)+sum(payments.filter(p=>monthInside(p.date)&&p.date<=today),saleRevenue));
     const currentUnpaid=bookings.filter(b=>b.status==='завершено' && b.date<=today).reduce((total,b)=>total+Math.max(0,cents(b.amount)-cents(sum(linked(b).filter(p=>dateValue(p.date)<=today)))),0)/100;
     const futureCash=sum(future,b=>Math.max(0,amount(amount(b.amount)-sum(linked(b).filter(p=>dateValue(p.date)<=today)))));
     const openingCash=amount(sum(payments.filter(p=>validDate(p.date)&&p.date<month.start))-sum(expenses.filter(e=>validDate(e.date)&&e.date<month.start))-sum(payouts.filter(p=>paid(p)&&validDate(payoutDate(p))&&payoutDate(p)<month.start)));
     const forecastFreeCash=amount(openingCash+sum(payments.filter(p=>monthInside(p.date)&&p.date<=today))+currentUnpaid+futureCash-forecastExpenses-forecastPayouts);
     const target=Math.max(0,amount(data.financePlan?.monthlyRevenueTarget)),limit=Math.max(0,amount(data.financePlan?.monthlyExpenseLimit));
-    const monthActualRevenue=sum(monthCompleted),monthActualExpenses=sum(monthExpenses.filter(e=>e.date<=today));
+    const monthActualRevenue=sum(monthCompleted)+sum(payments.filter(p=>monthInside(p.date)&&p.date<=today),saleRevenue),monthActualExpenses=sum(monthExpenses.filter(e=>e.date<=today));
     const warnings=[];
     const add=(code,severity,title,entityType='',entityId='',value=null,description='')=>warnings.push({code,severity,level:severity,type:title,title,entityType,targetId:entityId,action:['booking','payment','payout'].includes(entityType)?entityType:'',amount:value,description,employeeId:entityType==='employee'?entityId:'',date:''});
     completed.forEach(b=>{
@@ -96,7 +97,7 @@
       if(receivedAmount>amount(b.amount)) add('overpayment','warning','Переплата по записи','booking',b.id,amount(receivedAmount-amount(b.amount)),b.client || '');
     });
     bookings.filter(b=>inside(b.date)&&b.status!=='завершено'&&b.status!=='отменено'&&!employeeId(data,b)).forEach(b=>add('booking_without_employee','warning','Запись без сотрудника','booking',b.id,null,b.client || ''));
-    actualPayments.forEach(p=>{if(!bookings.some(b=>p.bookingId===b.id || (!p.bookingId && b.paymentId===p.id)))add('unlinked_payment','info','Платёж без записи','payment',p.id,amount(p.amount),p.client || '');});
+    actualPayments.forEach(p=>{if(!p.saleKind&&!bookings.some(b=>p.bookingId===b.id || (!p.bookingId && b.paymentId===p.id)))add('unlinked_payment','info','Платёж без записи','payment',p.id,amount(p.amount),p.client || '');});
     employees.filter(e=>e.overpaid>0).forEach(e=>add('payout_over_earned','critical','Выплаты превышают начисления','employee',e.id,e.overpaid,e.name));
     actualExpenses.forEach(e=>{if(cents(e.amount)<=0)add('invalid_expense','critical','Расход должен быть больше нуля','expense',e.id,amount(e.amount),e.title);});
     const recurring=new Map();actualExpenses.filter(e=>e.recurring).forEach(e=>{const id=expenseSignature(e)+e.date.slice(0,7);if(recurring.has(id))add('duplicate_recurring','warning','Повтор ежемесячного расхода','expense',e.id,amount(e.amount),e.title);else recurring.set(id,e);});
@@ -106,7 +107,7 @@
     if(limit>0 && monthActualExpenses>limit)add('expense_limit','critical','Превышен лимит расходов месяца','','',amount(monthActualExpenses-limit),month.start.slice(0,7));
     const health=warnings.some(w=>w.severity==='critical') || freeCashAfterObligations<0 ? 'Риск' : (limit>0&&monthActualExpenses>limit*.8)||employeeOutstanding>Math.max(0,cashBalanceAsOf)||warnings.some(w=>w.severity==='warning') ? 'Внимание':'Хорошо';
     const serviceRevenue=rank(completed,b=>b.serviceName || b.service || 'Без услуги'),clientRevenue=rank(completed,b=>b.clientName || b.client || 'Без клиента');
-    return {period:range,asOf:end,revenue,cashIn,unpaidRevenue:sum(completed,unpaid),receivedForCompleted:sum(completed,b=>Math.min(amount(b.amount),received(b))),expenses:expenseTotal,payoutsPaid,employeeEarned:sum(bookings.filter(b=>inside(b.date)),b=>earning(data,b)),employeeOutstanding,plannedPayouts,netCash,openingCash:amount(cashBalanceAsOf-netCash),cashBalanceAsOf,obligationsReserve,freeCashAfterObligations,averageCheck:completed.length?amount(revenue/completed.length):0,completedBookings:completed.length,employees,forecastRevenue,forecastExpenses,forecastPayouts,forecastFreeCash,forecastMonth:month,forecastReceivables:currentUnpaid,forecastFutureCash:futureCash,projectedExpenses,plan:{revenueTarget:target,revenueActual:monthActualRevenue,revenuePercent:target?Math.round(monthActualRevenue/target*100):null,revenueRemaining:Math.max(0,amount(target-monthActualRevenue)),expenseLimit:limit,expenseActual:monthActualExpenses,expenseRemaining:limit?amount(limit-monthActualExpenses):null},expenseCategories:rank(actualExpenses,e=>e.category || 'Прочее'),largestExpense:[...actualExpenses].sort((a,b)=>b.amount-a.amount)[0] || null,serviceRevenue,employeeRevenue:rank(completed,b=>(data.users || []).find(u=>u.id===employeeId(data,b))?.name || 'Без сотрудника'),topService:serviceRevenue[0] || null,topClient:clientRevenue[0] || null,warnings,health};
+    return {period:range,asOf:end,revenue,cashIn,unpaidRevenue:sum(completed,unpaid),receivedForCompleted:sum(completed,b=>Math.min(amount(b.amount),received(b))),expenses:expenseTotal,payoutsPaid,employeeEarned:sum(bookings.filter(b=>inside(b.date)),b=>earning(data,b))+sum(actualPayments.filter(p=>p.saleKind==='tip'),p=>p.tipEmployee),employeeOutstanding,plannedPayouts,netCash,openingCash:amount(cashBalanceAsOf-netCash),cashBalanceAsOf,obligationsReserve,freeCashAfterObligations,averageCheck:completed.length?amount(sum(completed)/completed.length):0,completedBookings:completed.length,employees,forecastRevenue,forecastExpenses,forecastPayouts,forecastFreeCash,forecastMonth:month,forecastReceivables:currentUnpaid,forecastFutureCash:futureCash,projectedExpenses,plan:{revenueTarget:target,revenueActual:monthActualRevenue,revenuePercent:target?Math.round(monthActualRevenue/target*100):null,revenueRemaining:Math.max(0,amount(target-monthActualRevenue)),expenseLimit:limit,expenseActual:monthActualExpenses,expenseRemaining:limit?amount(limit-monthActualExpenses):null},expenseCategories:rank(actualExpenses,e=>e.category || 'Прочее'),largestExpense:[...actualExpenses].sort((a,b)=>b.amount-a.amount)[0] || null,serviceRevenue,employeeRevenue:rank(completed,b=>(data.users || []).find(u=>u.id===employeeId(data,b))?.name || 'Без сотрудника'),topService:serviceRevenue[0] || null,topClient:clientRevenue[0] || null,warnings,health};
   }
   // The same date fields and paid-status rules as the cash KPIs.
   function monthFlow(data,range,asOf) {
