@@ -21,6 +21,11 @@ module.exports = async function handler(req, res) {
       return apiError(res, 401, 'TELEGRAM_AUTH_REQUIRED', 'Открой Mini App через Telegram и попробуй ещё раз.');
     }
 
+    if(body.wallet===true){
+      const wallet=await supabaseServer('rpc/krug_wallet',{method:'POST',body:JSON.stringify({p_telegram_user_id:telegramUserId})});
+      res.setHeader('Cache-Control','private, no-store');
+      return res.status(200).json({ok:true,wallet});
+    }
     const bookings = await supabaseServer('rpc/krug_list_bookings_for_telegram', {
       method: 'POST',
       body: JSON.stringify({ p_telegram_user_id: telegramUserId })

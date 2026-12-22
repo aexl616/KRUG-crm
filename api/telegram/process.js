@@ -28,7 +28,7 @@ module.exports=async function(req,res){
         await hideCommandMenu(userId).catch(()=>null);return response;
       }
       await processDueNotificationsQuietly(1);
-      if(command==='/start')await sendCommandLinks(userId).catch(()=>null);
+      if(command==='/start'&&!require('../../apps/miniapp/mode').wallet)await sendCommandLinks(userId).catch(()=>null);
       return response;
     }
     const bearer=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');

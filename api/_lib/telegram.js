@@ -25,7 +25,17 @@ function miniappUrl(){
   const url=new URL(process.env.TELEGRAM_MINI_APP_URL||'https://krug-miniapp.vercel.app');
   if(url.protocol!=='https:'||url.username||url.password)throw Error('TELEGRAM_MINI_APP_URL_INVALID');return url.href;
 }
+const mode=require('../../apps/miniapp/mode');
 async function sendMessage(row){
+  if(mode.wallet && ['welcome','start_repeat'].includes(row.kind)){
+    const card=await rpc('krug_wallet',{p_telegram_user_id:row.telegram_user_id}).catch(()=>null);
+    const visit=card?.nearest;
+    const text=card?'КРУГ · Твои бонусы: '+card.balance+(visit?'\n\n'+({request:'Заявка',confirmed:'Ближайшая запись',in_progress:'Сейчас в студии'}[visit.status]||'Запись')+'\n'+visit.service+'\n'+visit.start+' МСК':'\n\nБлижайших записей нет.'):'КРУГ · Открой копилку, чтобы посмотреть баланс.';
+    const buttons=[[{text:'Открыть копилку',web_app:{url:miniappUrl()}}]];
+    if(!visit)buttons.push([{text:'Написать менеджеру',url:mode.manager}]);
+    return botCall('sendMessage',{chat_id:row.telegram_user_id,text,reply_markup:{inline_keyboard:buttons}});
+  }
+  if(mode.wallet && row.button_target==='miniapp' && row.button_text)row={...row,button_text:'Открыть копилку'};
   const target=row.button_target||'miniapp';
   const button=target==='miniapp'?{web_app:{url:miniappUrl()}}:{url:row.button_url};
   const replyMarkup=row.reply_markup||(row.button_text&&target!=='none'?{inline_keyboard:[[{text:row.button_text,...button}]]}:null);

@@ -1,0 +1,94 @@
+(()=>{
+ const $=id=>document.getElementById(id);
+ const tg=window.KrugTelegram;
+ const fmt=n=>Number(n).toLocaleString('ru-RU');
+ const rail=$('rail');
+ const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
+ function manager(){
+   const link=node('a','Написать менеджеру ↗');
+   link.href=StudioMode.manager;
+   link.onclick=e=>{if(window.Telegram?.WebApp?.openTelegramLink&&tg.isTelegram()){e.preventDefault();Telegram.WebApp.openTelegramLink(link.href)}};
+   return link;
+ }
+ function showVisit(item){
+   const box=$('visit');
+   box.replaceChildren();
+   if(!item){box.append(node('p','Ближайших записей нет'),manager());return}
+   box.append(node('small',({request:'ЗАЯВКА · ЖДЁТ ПОДТВЕРЖДЕНИЯ',confirmed:'БЛИЖАЙШАЯ ЗАПИСЬ',in_progress:'СЕЙЧАС В СТУДИИ'})[item.status]||'ЗАПИСЬ'),node('h3',item.service),node('p',item.start+' МСК'));
+ }
+ function art(index){
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+   svg.setAttribute('viewBox','0 0 260 70');svg.setAttribute('aria-hidden','true');
+   for(let i=0;i<42;i++){
+     const line=document.createElementNS(svg.namespaceURI,'path');
+     const h=4+26*Math.abs(Math.sin((i+index*5)*.24)*Math.cos(i*.11+index));
+     line.setAttribute('d','M'+(6*i+7)+' '+(35-h)+'v'+2*h);line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','3');line.setAttribute('stroke-linecap','round');svg.append(line);
+   }
+   return svg;
+ }
+ function offers(services,wallet){
+   const rate=Number(wallet?.rate)||1;
+   const items=[];
+   for(const s of services){
+     if(!s.active||s.legacyOnly||!s.publicVisible)continue;
+     for(const period of ['regular','morning']){
+       const tier=s.priceTiers.find(t=>t.period===period&&t.durationHours>=s.minDurationHours);
+       if(!tier?.totalPrice)continue;
+       const name=s.publicName||s.name;
+       const label=s.isRentalPackage?name:name+' · '+tier.durationHours+' ч'+(period==='morning'?' утром':'');
+       items.push({label,price:Math.ceil(tier.totalPrice/rate)});
+     }
+   }
+   if(!items.some(x=>/^мастеринг/i.test(x.label)))items.push({label:'Мастеринг',price:StudioMode.mastering});
+   items.sort((a,b)=>a.price-b.price);
+   rail.replaceChildren();
+   items.forEach(({label,price},i)=>{
+     const card=document.createElement('article');
+     const amount=wallet?.balance||0;
+     const progress=document.createElement('progress');progress.max=price;progress.value=amount;
+     progress.setAttribute('aria-label',label);
+     const unlocked=wallet?.enabled&&amount>=price;
+     card.classList.toggle('ready',Boolean(unlocked));
+     const status=!wallet?'':!wallet.enabled?'Списание приостановлено':unlocked?'Бонусов хватает ✓':'Осталось накопить '+fmt(price);
+     card.append(node('small',String(i+1).padStart(2,'0')+' / '+items.length),art(i),node('h3',label),node('b',fmt(price)+' бонусов'));
+     if(wallet)card.append(progress,node('p',wallet.enabled&&!unlocked?'Не хватает '+fmt(price-amount):status));
+     rail.append(card);
+   });
+   controls();
+ }
+ function controls(){
+   $('prev').disabled=rail.scrollLeft<2;
+   $('next').disabled=rail.scrollLeft+rail.clientWidth>=rail.scrollWidth-2;
+ }
+ rail.onscroll=controls;window.addEventListener('resize',controls);
+ for(const [id,direction] of [['prev',-1],['next',1]])$(id).onclick=()=>rail.scrollBy({left:direction*(rail.firstElementChild.offsetWidth+10),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ async function api(path,body){
+   const response=await fetch(KrugConfig.API_BASE+'/api/'+path,{signal:AbortSignal.timeout(12000),...(body?{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.getInitData()},body:JSON.stringify(body)}:{})});
+   const data=await response.json();if(!response.ok||!data.ok)throw Error();return data;
+ }
+ let last=0;
+ async function refresh(){
+   if($('refresh').disabled)return;
+   $('refresh').disabled=true;last=Date.now();
+   const signed=tg.isTelegram();
+   const [user,catalog]=await Promise.allSettled([signed?api('bookings/sync',{wallet:true}):null,api('services')]);
+   const card=user.value?.wallet;
+   if(card&&Number.isFinite(card.balance)){
+     $('points').textContent=fmt(card.balance);
+     $('rate').textContent='1 бонус = '+fmt(card.rate)+' ₽';
+     showVisit(card.nearest);
+   }else{
+     $('points').textContent='—';
+     $('rate').textContent=signed?'Не удалось получить баланс и записи. Обнови или открой бота заново.':'Открой копилку в Telegram';
+     const link=node('a','Открыть @krug_studio_bot ↗');link.href='https://t.me/krug_studio_bot';
+     $('visit').replaceChildren(link);
+   }
+   if(catalog.value?.services)offers(catalog.value.services,card);
+   else{rail.replaceChildren(node('p','Каталог недоступен. Нажми «Обновить».'));controls()}
+   $('refresh').disabled=false;
+ }
+ $('refresh').onclick=refresh;
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>5000)refresh()});
+ setInterval(()=>{if(!document.hidden&&Date.now()-last>55000)refresh()},60000);
+ if(StudioMode.wallet){try{tg.initTelegram(()=>{});tg.showBack(false)}catch{}refresh()}
+})();

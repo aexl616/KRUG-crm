@@ -38,6 +38,7 @@ module.exports = async function handler(req, res) {
     return apiError(res, 405, 'METHOD_NOT_ALLOWED');
   }
 
+  if(require('../apps/miniapp/mode').wallet)return apiError(res,403,'WALLET_ONLY','Запись через @stereokrug_manager.');
   const body = readJsonBody(req);
   if (!body) return apiError(res, 400, 'INVALID_JSON');
 
