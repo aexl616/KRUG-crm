@@ -297,6 +297,15 @@ function normalizeState(nextState) {
       item.active=false;
     }
   }
+  if (!migrated.workHourTiersV1) {
+    const work=migrated.serviceItems.find(item=>item.id==='svc-work-hour') ||
+      migrated.serviceItems.find(item=>item.name.trim().toLowerCase()==='час работы');
+    if(work)Object.assign(work,{
+      pricingType:'hourly',mode:'fixed',duration:'1 час',price:1800,extraHourPrice:1800,
+      priceTiers:[1800,3600,4800,6000,7200,8400].map((totalPrice,i)=>({hours:i+1,totalPrice,source:'existing'}))
+    });
+    migrated.workHourTiersV1=true;
+  }
   if(!migrated.podcastCatalogV1){
     const defaults=[
       {id:'svc-mastering',name:'Мастеринг',categoryId:'mixing',price:2000,duration:'1 день',order:2},
