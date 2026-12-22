@@ -3,9 +3,26 @@
  const tg=window.KrugTelegram;
  const fmt=n=>Number(n).toLocaleString('ru-RU');
  const rail=$('rail');
+ const main=document.querySelector("main");
+ function fit(){
+   main.style.zoom="1";
+   for(let i=0;i<4 && main.scrollHeight>main.clientHeight+1;i++) main.style.zoom=String(Number(main.style.zoom)*main.clientHeight/main.scrollHeight*.99);
+   const points=$("points");
+   points.style.transform="scaleX("+Math.min(1,points.clientWidth/points.scrollWidth)+")";
+ }
+ new ResizeObserver(fit).observe(document.body);
+ document.fonts.ready.then(fit);
+ const key="krug.card."+ (tg.getTelegramUser()?.id || "guest");
+ let digits=String(Math.floor(Math.random()*10000)).padStart(4,"0");
+ try {
+   const saved=localStorage.getItem(key);
+   if (/^[0-9]{4}$/.test(saved)) digits=saved;
+   else localStorage.setItem(key,digits);
+ } catch {}
+ $("digits").textContent=digits;
  const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
  function manager(){
-   const link=node('a','Написать менеджеру ↗');
+   const link=node('a','Написать менеджеру');
    link.href=StudioMode.manager;
    link.onclick=e=>{if(window.Telegram?.WebApp?.openTelegramLink&&tg.isTelegram()){e.preventDefault();Telegram.WebApp.openTelegramLink(link.href)}};
    return link;
@@ -85,6 +102,7 @@
    }
    if(catalog.value?.services)offers(catalog.value.services,card);
    else{rail.replaceChildren(node('p','Каталог недоступен. Нажми «Обновить».'));controls()}
+   fit();controls();
    $('refresh').disabled=false;
  }
  $('refresh').onclick=refresh;
