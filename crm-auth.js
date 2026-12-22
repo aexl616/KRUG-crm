@@ -7,6 +7,12 @@
   const API_URL = '/api/crm-auth';
   const STATIC_PREVIEW = /\.github\.io$/i.test(location.hostname);
   let validating = false;
+  let generation = 0;
+  const signedOutKey = 'krug-signed-out';
+  function signedOut(){try{return localStorage.getItem(signedOutKey)==='1'}catch{return false}}
+  function markSignedOut(value){
+    try{if(value)localStorage.setItem(signedOutKey,'1');else localStorage.removeItem(signedOutKey)}catch{}
+  }
   let passwordDialogPromise = null;
 
   const sessionToken = () => sessionStorage.getItem(SESSION_KEY) || '';
@@ -52,11 +58,12 @@
   }
 
   async function request(action, payload = {}, { auth = true, tokenOverride = '' } = {}) {
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = { 'Content-Type': 'application/json', 'X-Krug-Browser':'1' };
     const authToken = tokenOverride || sessionToken();
     if (auth) headers.Authorization = `Bearer ${authToken}`;
     const response = await fetch(API_URL, {
-      method: 'POST',
+      method: 'POST', keepalive:action==='logout',
+      signal:['resume','session'].includes(action) && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
       headers,
       body: JSON.stringify({ action, ...payload })
     });
@@ -214,13 +221,16 @@
         button.textContent = 'Сохраняем…';
         errorNode.textContent = '';
         try {
-          const result = await request('changePassword', { password });
-          const nextUser = result?.user || { ...user, mustChangePassword: false };
-          sessionStorage.setItem(SESSION_USER_KEY, JSON.stringify(nextUser));
-          form.removeEventListener('submit', submit);
-          passwordDialogPromise = null;
+          await request('changePassword', { password });
+          form.removeEventListener('submit',submit);
+          passwordDialogPromise=null;
           dialog.close();
-          resolve(nextUser);
+          form.reset();
+          markSignedOut(true);
+          clearSession();
+          const message='Пароль изменён. Войди с новым паролем.';
+          showLoginError(message);
+          reject(new Error(message));
         } catch (error) {
           errorNode.textContent = error.message || 'Не удалось сменить пароль.';
         } finally {
@@ -252,7 +262,7 @@
     const securedUser = await requirePasswordChange(remoteUser);
     const local = syncLocalUser(securedUser);
     if (!local) throw new Error('Не удалось открыть профиль сотрудника.');
-    if (typeof switchLocalUser === 'function') switchLocalUser(local.id);
+    if (typeof switchLocalUser === 'function') { switchLocalUser(local.id); render(); }
     else {
       state.sessionUserId = local.id;
       if (typeof saveState === 'function') saveState();
@@ -265,11 +275,13 @@
   }
 
   async function login(loginValue, passwordValue) {
+    generation++;
     const data = await request('login', { login: loginValue, password: passwordValue }, { auth: false });
     if (!data?.token || !data?.user) throw new Error('Сервер не вернул сессию CRM.');
     sessionStorage.setItem(SESSION_KEY, String(data.token));
     sessionStorage.setItem(SESSION_USER_KEY, JSON.stringify(data.user));
     sessionStorage.removeItem(VERSION_KEY);
+    markSignedOut(false);
     try { return await finishLogin(data.user); }
     catch (error) { clearSession(); throw error; }
   }
@@ -277,14 +289,23 @@
   async function validateSession() {
     if (STATIC_PREVIEW || validating) return;
     const token = sessionToken();
-    if (!token) {
-      if (typeof currentUser === 'function' && currentUser()) clearSession();
-      else hardenLoginForm();
-      return;
-    }
+    const version = generation;
+    if (!token && signedOut()) { clearSession(); return; }
     validating = true;
     try {
-      const data = await request('session');
+      let data;
+      if(token){
+        try {data=await request('session')}
+        catch(error){if(error.status!==401)throw error}
+      }
+      if(!data && !signedOut())data=await request('resume',{}, {auth:false});
+      if(version!==generation)return;
+      if(!data?.user){clearSession();return}
+      if(data.token){
+        sessionStorage.setItem(SESSION_KEY,data.token);
+        if(data.token!==token)sessionStorage.removeItem(VERSION_KEY);
+      }
+      if(data.user.mustChangePassword)document.getElementById('app').style.visibility='';
       const securedUser = await requirePasswordChange(data.user);
       const local = syncLocalUser(securedUser);
       sessionStorage.setItem(SESSION_USER_KEY, JSON.stringify(securedUser));
@@ -295,7 +316,8 @@
       if (typeof render === 'function') render();
       document.dispatchEvent(new CustomEvent('krug:crm-auth', { detail: { action: 'session', user: clone(securedUser) } }));
     } catch (error) {
-      if (error.status === 401) clearSession();
+      if(version!==generation)return;
+      if (error.status === 401 || !token || document.getElementById("app").style.visibility==="hidden") clearSession();
       else console.warn('[KRUG CRM] session validation failed', error.code || error.message);
     } finally {
       validating = false;
@@ -334,7 +356,9 @@
     const logout = event.target.closest?.('[data-action="logout"]');
     if (!logout) return;
     const token = sessionToken();
-    if (token) request('logout', {}, { tokenOverride: token }).catch(() => {});
+    generation++;
+    markSignedOut(true);
+    request('logout', {}, { tokenOverride: token }).catch(() => {});
     sessionStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem('krug-app-admin-token');
     sessionStorage.removeItem(SESSION_USER_KEY);
@@ -350,5 +374,24 @@
   window.KrugCrmAuth = { sessionToken, login, validateSession, logout: () => clearSession(), preview: STATIC_PREVIEW };
 
   hardenLoginForm();
-  setTimeout(validateSession, 0);
+  if(!STATIC_PREVIEW){
+    window.addEventListener('storage',event=>{
+      if(event.key===signedOutKey && event.newValue==='1'){generation++;clearSession()}
+    });
+    let checking=false;
+    async function checkAccess(){
+      const token=sessionToken();
+      if(!token || checking || validating || passwordDialogPromise || document.hidden)return;
+      checking=true;
+      try{await request('session')}
+      catch(e){if(e.status===401 && token===sessionToken())await validateSession()}
+      finally{checking=false}
+    }
+    document.addEventListener('visibilitychange',checkAccess);
+    window.addEventListener('pageshow',e=>{if(e.persisted)checkAccess()});
+    setInterval(checkAccess,60000);
+    const root=document.getElementById('app');
+    root.style.visibility='hidden';
+    validateSession().finally(()=>{root.style.visibility=''});
+  }
 })();

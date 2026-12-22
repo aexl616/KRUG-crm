@@ -75,9 +75,10 @@ async function bootstrapOwner(adminToken) {
     await rpc('krug_crm_change_password', { p_token: session.token, p_password: randomPassword });
     await table('crm_staff_users?user_id=eq.u1', 'PATCH', { must_change_password: true, updated_at: new Date().toISOString() });
 
+    const [freshSession]=await table('crm_staff_sessions','POST',{user_id:'u1'});
     return {
-      token: session.token,
-      expiresAt: session.expires_at,
+      token: freshSession.token,
+      expiresAt: freshSession.expires_at,
       user: { id: 'u1', name: 'AE XL', login: user.login || 'admin', role: 'owner', mustChangePassword: true }
     };
   } catch (error) {
@@ -87,6 +88,20 @@ async function bootstrapOwner(adminToken) {
     }
     throw error;
   }
+}
+
+const cookieName = '__Host-krug-device';
+function browserSecret(req) {
+  const part = String(req.headers.cookie || '').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='));
+  const value = part?.slice(cookieName.length+1);
+  return /^[a-f0-9]{64}$/.test(value) ? value : '';
+}
+function setDevice(res, value='') {
+  res.setHeader('Set-Cookie', cookieName+'='+value+'; Path=/; Max-Age='+(value?31536000:0)+'; Secure; HttpOnly; SameSite=Strict');
+}
+function browserRpc(action, value, args={}) {
+  const digest = value ? crypto.createHash('sha256').update(value).digest('hex') : null;
+  return rpc('krug_crm_browser',{p_action:action,p_digest:digest,p_args:args});
 }
 
 module.exports = async function handler(req, res) {
@@ -100,11 +115,27 @@ module.exports = async function handler(req, res) {
 
   try {
     let data;
-    if (action === 'login') {
+    const device = browserSecret(req);
+    if (['login','resume','logout'].includes(action) &&
+        (req.headers['x-krug-browser'] !== '1' && action==='resume' ||
+         req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
+      return apiError(res,403,'CRM_FORBIDDEN');
+    if(action==='resume'){
+      if(!device)return apiError(res,401,'CRM_SESSION_REQUIRED');
+      data=await browserRpc('resume',device);
+      setDevice(res,device);
+    } else if(action==='logout'){
+      const token=bearer(req);
+      data=await browserRpc('logout',device,{token:UUID_RE.test(token)?token:null});
+      setDevice(res);
+    } else if (action === 'login') {
       const login = String(body.login || '').trim();
       const password = String(body.password || '');
       if (!login || !password || login.length > 120 || password.length > 300) return apiError(res, 400, 'INVALID_CREDENTIALS');
-      data = await rpc('krug_crm_login', { p_login: login, p_password: password });
+      const fresh=crypto.randomBytes(32).toString('hex');
+      data=await browserRpc('login',fresh,{login,password});
+      if(device)await browserRpc('logout',device);
+      setDevice(res,data.user.mustChangePassword?'':fresh);
     } else if (action === 'bootstrapOwner') {
       const adminToken = String(body.adminToken || '').trim();
       if (adminToken.length < 12 || adminToken.length > 500) return apiError(res, 400, 'INVALID_BOOTSTRAP_TOKEN');
@@ -114,12 +145,11 @@ module.exports = async function handler(req, res) {
       if (!UUID_RE.test(token)) return apiError(res, 401, 'CRM_SESSION_REQUIRED', 'Войди в CRM.');
       if (action === 'session') {
         data = await rpc('krug_crm_session_get', { p_token: token });
-      } else if (action === 'logout') {
-        data = await rpc('krug_crm_logout', { p_token: token });
       } else if (action === 'changePassword') {
         const password = String(body.password || '');
         if (password.length < 10 || password.length > 200) return apiError(res, 400, 'CRM_PASSWORD_WEAK', 'Пароль должен быть не короче 10 символов.');
         data = await rpc('krug_crm_change_password', { p_token: token, p_password: password });
+        setDevice(res);
       } else if (action === 'staffScheduleGet' || action === 'staffScheduleSave') {
         const staffId = String(body.staffId || '');
         if (!staffId || staffId.length > 120) return apiError(res, 400, 'INVALID_STAFF');
