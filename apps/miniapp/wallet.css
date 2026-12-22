@@ -60,3 +60,7 @@ footer{padding:0}
  article{flex-basis:76%}
 }
 .balance{grid-template-columns:100%}#points{min-width:0}
+@media (prefers-reduced-motion:no-preference){
+ .balance{transition:transform 170ms ease-out;transform:perspective(950px) rotateX(var(--pitch,0deg)) rotateY(var(--roll,0deg))}
+ .balance::before{content:"";position:absolute;inset:-50%;pointer-events:none;z-index:-1;background:linear-gradient(115deg,transparent 36%,#fff3 50%,transparent 64%);transform:translateX(var(--shine,0%));transition:transform 200ms ease-out}
+}

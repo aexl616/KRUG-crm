@@ -110,3 +110,63 @@
  setInterval(()=>{if(!document.hidden&&Date.now()-last>55000)refresh()},60000);
  if(StudioMode.wallet){try{tg.initTelegram(()=>{});tg.showBack(false)}catch{}refresh()}
 })();
+
+;(()=>{
+ const app=window.Telegram?.WebApp;
+ const sensor=app?.Gyroscope;
+ if(!StudioMode.wallet || !sensor || !app.isVersionAtLeast?.('8.0'))return;
+ const card=document.querySelector('.balance');
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ let active=false, timer, pitch=0, roll=0, last=0;
+ function draw(){
+   card.style.setProperty('--pitch',pitch+'deg');
+   card.style.setProperty('--roll',roll+'deg');
+   card.style.setProperty('--shine',(roll-pitch*.4)*4+'%');
+ }
+ function reset(){
+   clearTimeout(timer);
+   pitch=roll=last=0;
+   draw();
+ }
+ function move(){
+   const {x,y}=sensor;
+   if(!active || !Number.isFinite(x)||!Number.isFinite(y))return;
+   const now=performance.now();
+   const dt=last?Math.min(80,now-last):33;
+   last=now;
+   const angle=(screen.orientation?.angle??window.orientation??0)*Math.PI/180;
+   const c=Math.cos(angle),s=Math.sin(angle);
+   const tilt=(old,speed)=>Math.max(-5,Math.min(5,old*Math.exp(-dt/430)+speed*dt*.019));
+   pitch=tilt(pitch,-x*c-y*s);
+   roll=tilt(roll,y*c-x*s);
+   if(Math.max(Math.abs(pitch),Math.abs(roll))<.08){
+     if(timer)reset();
+     timer=0;
+     return;
+   }
+   draw();
+   clearTimeout(timer);
+   timer=setTimeout(reset,220);
+ }
+ function stop(){
+   if(!active)return;
+   active=false;
+   reset();
+   try{sensor.stop()}catch{}
+ }
+ function sync(){
+   if(document.hidden||app.isActive===false||reduced.matches)return stop();
+   if(active)return;
+   active=true;
+   try{sensor.start({refresh_rate:33})}catch{active=false}
+ }
+ app.onEvent('gyroscopeChanged',move);
+ app.onEvent('gyroscopeFailed',()=>{active=false;reset()});
+ app.onEvent('activated',sync);
+ app.onEvent('deactivated',stop);
+ reduced.addEventListener('change',sync);
+ document.addEventListener('visibilitychange',sync);
+ window.addEventListener('pagehide',stop);
+ window.addEventListener('pageshow',sync);
+ sync();
+})();
