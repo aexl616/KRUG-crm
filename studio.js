@@ -125,7 +125,7 @@ function studioTabs(){
     }
     if(view==='finance'){
       const graph=$('.krug-finance-trend');
-      if(graph)fold(graph,'Динамика за период');
+      if(graph)graph.remove(); // Temporarily hide the legacy period chart.
       // Identical operations remain in the section navigation.
       const shortcuts=$('.finance-v2 .f-actions')?.closest('section');
       if(shortcuts && [...shortcuts.querySelectorAll('[data-view]')].every(b=>
