@@ -75,7 +75,7 @@ async function processDueNotifications(limit=10){
         if(row.context?._command_menu)payload.reply_markup=commandReplyKeyboard({started:Boolean(row.context._menu_started),role:String(row.context._menu_role||'user')});
         if(row.kind==='settings'){
           const p=await staged('load_preferences',()=>rpc('krug_telegram_preferences',{p_telegram_user_id:row.telegram_user_id}));
-          payload.text+=`\n\nНовости: ${p.marketing_enabled?'вкл':'выкл'}. Напоминания: ${p.reminders_enabled?'вкл':'выкл'}. За 30 мин: ${p.reminder_30m_enabled?'вкл':'выкл'}.`;
+          payload.text+=`\n\nНовости: ${p.marketing_enabled?'вкл':'выкл'}.`;
         }
       }
     }catch(error){

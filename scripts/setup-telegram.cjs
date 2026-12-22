@@ -12,8 +12,6 @@ async function setupTelegram(){
  await botCall('setMyCommands',{commands:[
   {command:'start',description:'Открыть КРУГ'},{command:'settings',description:'Настройки уведомлений'},
   {command:'marketing_on',description:'Подписаться на новости'},{command:'marketing_off',description:'Отключить новости'},
-  {command:'reminders_on',description:'Включить напоминания'},{command:'reminders_off',description:'Отключить напоминания'},
-  {command:'30m_on',description:'Напоминать за 30 минут'},{command:'30m_off',description:'Отключить напоминание за 30 минут'}
  ]});
 }
 module.exports={setupTelegram};

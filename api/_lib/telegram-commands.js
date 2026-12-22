@@ -6,14 +6,12 @@ const COMMANDS=Object.freeze([
   {command:'/settings',label:'Настройки',roles:['user','owner','admin']},
   {command:'/marketing_on',label:'Новости: включить',roles:['user','owner','admin']},
   {command:'/marketing_off',label:'Новости: выключить',roles:['user','owner','admin']},
-  {command:'/reminders_on',label:'Напоминания: включить',roles:['user','owner','admin']},
-  {command:'/reminders_off',label:'Напоминания: выключить',roles:['user','owner','admin']},
-  {command:'/30m_on',label:'За 30 минут: включить',roles:['user','owner','admin']},
-  {command:'/30m_off',label:'За 30 минут: выключить',roles:['user','owner','admin']}
 ]);
 
 function commandFromInput(value,definitions=COMMANDS){
   const input=String(value||'').trim();
+  // Old Telegram menus may still show obsolete toggles.
+  if (/^\/(reminders|30m)_(on|off)(?:@\w+)?$/i.test(input)||/^(Напоминания|За 30 минут): (включить|выключить)$/.test(input))return '/settings';
   if(input===HIDE_MENU_LABEL||input.toLowerCase()==='/hide_menu')return '/hide_menu';
   const slash=input.split(/\s/)[0].split('@')[0].toLowerCase();
   if(slash.startsWith('/'))return definitions.some(item=>item.command===slash)?slash:null;
