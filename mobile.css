@@ -1,0 +1,141 @@
+@media (max-width:760px) {
+  /* Рабочее пространство */
+  body #app .app-shell .content {
+    padding:10px 12px calc(88px + env(safe-area-inset-bottom))!important;
+    min-width:0;
+  }
+  body #app .krug-topbar {
+    display:flex!important;flex-direction:row!important;align-items:center!important;
+    justify-content:space-between;gap:8px!important;margin:0 0 10px!important;padding:0!important;
+  }
+  #app .krug-page-title h1{font-size:clamp(19px,5.7vw,24px)!important;line-height:1.12}
+  body #app .krug-topbar-tools{width:auto!important;flex:none;gap:6px!important}
+  body #app .krug-search,body #app .krug-icon-button{
+    width:42px!important;min-width:42px!important;height:42px!important;flex:none;
+  }
+  #app .krug-search:not(:focus-within):has(input:placeholder-shown) input{
+    padding:0!important;color:transparent;cursor:pointer;background:transparent!important;
+  }
+  #app .krug-search:not(:focus-within) input:placeholder-shown::placeholder{color:transparent}
+  #app .krug-search>span{pointer-events:none}
+  #app .krug-search:not(:focus-within):has(input:placeholder-shown)>span{
+    left:12px!important;font-size:23px!important;color:#ddd;
+  }
+  body #app .krug-topbar:has(.krug-search:focus-within,.krug-search input:not(:placeholder-shown)) .krug-page-title{display:none}
+  body #app .krug-topbar-tools:has(.krug-search:focus-within,.krug-search input:not(:placeholder-shown)){flex:1;min-width:0}
+  body #app .krug-search:focus-within,body #app .krug-search:has(input:not(:placeholder-shown)){flex:1;width:auto!important}
+  #app .global-search-results{max-height:58dvh;overflow:auto;max-width:calc(100vw - 28px)}
+  body #app :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color]),select,textarea){
+    font-size:16px!important;min-width:0!important;max-width:100%;min-height:42px!important;
+  }
+  #app :is(.field,.ux-filter,.form-grid,.card,.section){min-width:0;max-width:100%}
+  #app :is(.btn,summary,.settings-tabs button,.icon-btn){min-height:42px;touch-action:manipulation}
+  body #app .krug-mobile-tabs{
+    display:flex!important;padding:5px 8px calc(5px + env(safe-area-inset-bottom))!important;
+    background:#161719!important;gap:4px;
+  }
+  body #app .krug-mobile-tabs button{flex:1;min-height:54px!important;gap:4px!important;border-radius:12px!important}
+  body #app .krug-mobile-tabs small{font-size:11px!important;line-height:1.2}
+  #app .krug-mobile-tabs button span{font-size:18px;line-height:1}
+  body #app .krug-mobile-tabs:has([data-view=calendar].active) [data-ux-menu]{background:transparent!important;color:#aaa!important}
+  #app .krug-more-menu{width:calc(100% - 20px);max-width:470px;max-height:85dvh;overflow:auto}
+  #app .krug-more-menu nav button{min-height:48px;width:100%}
+  body #app .content .studio-tabs{
+    display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+    background:#1b1c1e;padding:4px;border-radius:13px;margin:0 0 10px;overflow:visible;
+  }
+  body #app .content .studio-tabs:has(button:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}
+  body #app .content .studio-tabs button{padding:5px 2px!important;min-height:40px;font-size:14px!important;white-space:normal}
+  body #app .content .studio-tabs:has(>button:only-child.active){display:none!important}
+  /* Расписание */
+  #app .app-shell .content .calendar-page .calendar-toolbar .actions{
+    display:grid!important;grid-template-columns:1fr 1fr 42px minmax(68px,1fr) 42px!important;gap:4px!important;width:100%;
+  }
+  #app .content .calendar-toolbar .actions .calendar-view-switch{grid-column:span 2!important;display:flex;width:100%;padding:0!important;gap:0}
+  #app .calendar-toolbar .actions :is(button,.btn){min-width:0!important;width:100%!important;padding:4px 1px!important;font-size:13px!important;min-height:42px!important}
+  #app .calendar-toolbar .calendar-view-switch button:first-child{flex:1.4}
+  #app .calendar-toolbar .calendar-view-switch button:last-child{flex:1}
+  #app .calendar-toolbar [data-action=openBookingModal]{grid-column:span 3!important}
+  #app .calendar-toolbar [data-action=openStudioBlockModal]{grid-column:span 2!important}
+  #app .studio-options details{width:100%}
+  #app .calendar-page .studio-options{margin:0}
+  #app .calendar-page .studio-options summary{padding:9px 4px}
+  body #app .app-shell .content .calendar-page .calendar-grid{
+    height:max(300px,calc(100dvh - 370px - env(safe-area-inset-bottom)))!important;
+    grid-template-columns:48px repeat(var(--calendar-days),minmax(106px,1fr))!important;
+    overscroll-behavior-x:contain;
+  }
+  body #app .calendar-grid :is(.calendar-slot,.calendar-day-head){min-width:0!important;width:100%!important;max-width:100%!important}
+  body #app .calendar-grid .calendar-day-head strong{font-size:13px!important;padding:5px 4px!important;white-space:nowrap}
+  body #app .crm-booking-row{
+    display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;
+    grid-template-areas:'client date' 'service status'!important;gap:10px 6px!important;
+    padding:14px 0!important;overflow-wrap:anywhere;align-items:center;
+  }
+  #app .crm-booking-row .crm-booking-date{grid-area:date!important;text-align:right}
+  #app .crm-booking-row .crm-booking-client{grid-area:client!important}
+  #app .crm-booking-row .crm-booking-service{grid-area:service!important}
+  #app .crm-booking-row .status-pill{grid-area:status!important;justify-self:end}
+  #app .crm-booking-row .crm-booking-price{grid-column:1/-1}
+  #app .crm-row-main,#app .crm-client-row strong{min-width:0;overflow-wrap:anywhere}
+  body #app .crm-client-filterbar{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
+  body #app .crm-client-filterbar>input{grid-column:1/-1!important}
+  body #app .crm-client-filterbar>label{grid-column:auto!important}
+  /* Формы */
+  body #app .modal-backdrop{padding:0!important;align-items:end!important}
+  body #app .modal-backdrop .modal{
+    width:100%!important;max-width:100%!important;max-height:96dvh!important;
+    margin:0!important;border-radius:20px 20px 0 0!important;padding:16px!important;overflow-y:auto;overscroll-behavior:contain;
+  }
+  body #app .booking-modal #bookingModalForm{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)!important;gap:10px 8px!important}
+  #app #bookingModalForm>*{grid-column:1/-1!important;min-width:0}
+  body #app #bookingModalForm>.field:has(>[name=date],>[name=time],>[name=duration],>[name=amount]){grid-column:auto!important}
+  #app #bookingModalForm :is(input,select){padding-inline:7px!important}
+  #app #bookingModalForm .modal-actions{position:sticky;bottom:-16px!important;background:#191a1c;padding:10px 0 calc(12px + env(safe-area-inset-bottom))!important}
+  #app #bookingModalForm .modal-actions button[type=submit]{flex:1}
+  /* Деньги и управление */
+  body #app .finance-v2 .f-date-range{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  #app .finance-v2 .f-date-range input{padding:4px!important}
+  #app .finance-v2 .f-date-range>*{min-width:0!important;width:100%!important}
+  #app .finance-v2 .f-tabs{display:flex;flex-wrap:wrap}
+  #app .finance-v2 .f-tabs button{flex:1 1 28%;font-size:13px;white-space:normal;min-height:44px}
+  #app .phone-settings{width:100%;margin-bottom:12px;background:#232426;color:#fff;border:1px solid #444;border-radius:12px;padding:10px}
+  #app .phone-settings+.settings-tabs{display:none!important}
+  body #app form.krug-category-row{grid-template-columns:minmax(0,1fr) 65px!important}
+  #app .krug-category-actions{grid-column:1/-1;display:flex;gap:6px}
+  body #app .krug-category-actions .icon-btn{flex:1;width:auto!important;max-width:none!important}
+  #app .table-wrap:has([data-distribution-row]) :is(table,tbody,tr){
+    display:block!important;min-width:0!important;width:100%!important;
+  }
+  #app table:has([data-distribution-row]) thead{display:none}
+  #app tr[data-distribution-row] th{display:block;position:static;width:100%!important;background:#292a2c;padding:12px}
+  #app tr[data-distribution-row] td[data-phone-label]{
+    display:grid!important;grid-template-columns:minmax(0,1fr) 110px;align-items:center;
+    width:100%!important;min-width:0!important;white-space:normal;gap:6px;padding:5px;
+  }
+  #app [data-phone-label]::before{content:attr(data-phone-label);text-align:left;overflow-wrap:anywhere}
+  #app .phone-clear{display:none;position:absolute;right:0;top:0;width:42px;height:42px;background:transparent;color:#ddd;border:0;font-size:23px}
+  #app .krug-search:focus-within .phone-clear,#app #globalSearch:not(:placeholder-shown)+.phone-clear{display:block}
+  #app #globalSearch{padding-right:42px!important}
+  #app .krug-search:not(:focus-within) #globalSearch:placeholder-shown{padding:0!important}
+  #app .ux-table-hint:has(+.table-wrap [data-distribution-row]){display:none}
+  #app .table-wrap:has([data-distribution-row]){overflow:visible!important}
+  #app tr[data-distribution-row] th{position:sticky!important;top:0;z-index:2;font-size:15px!important;color:white!important}
+  #app tr[data-distribution-row] td{font-size:14px!important}
+  body #app .krug-category-actions{display:flex!important;width:100%!important}
+  body #app .krug-category-actions button.icon-btn{height:42px!important;min-height:42px!important;font-size:14px!important}
+  #app .krug-category-actions button.icon-btn::before{content:none!important}
+  #app .crm-client-filterbar select{padding-inline:6px!important}
+  #app .calendar-page .calendar-workspace{min-width:0}
+  @media(max-width:359px){
+    #app .calendar-toolbar .actions .calendar-view-switch button{font-size:12px!important}
+    #app #bookingModalForm>.field:has(>[name=date],>[name=time]){grid-column:1/-1!important}
+    body #app .crm-client-filterbar{grid-template-columns:1fr!important}
+  }
+  #app .calendar-page:has(.krug-booking-inspector [data-close-session]) :is(.calendar-toolbar,.studio-options){display:none!important}
+  #app .krug-booking-inspector :is(.btn,.link-button,.krug-danger-link){min-height:44px!important}
+  #app .krug-booking-inspector header{flex-wrap:wrap;overflow-wrap:anywhere}
+  body #app .krug-booking-inspector .krug-booking-facts{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  #app .krug-booking-facts>div{min-width:0;overflow-wrap:anywhere}
+  #app .krug-booking-facts>div:last-child:nth-child(odd){grid-column:1/-1}
+}
