@@ -297,6 +297,25 @@ function normalizeState(nextState) {
       item.active=false;
     }
   }
+  if(!migrated.podcastCatalogV1){
+    const defaults=[
+      {id:'svc-mastering',name:'Мастеринг',categoryId:'mixing',price:2000,duration:'1 день',order:2},
+      {id:'svc-podcast-mix',name:'Сведение подкаста',categoryId:'mixing',price:3000,duration:'1 день',order:3},
+      {id:'svc-podcast-record',name:'Запись подкаста',categoryId:'recording',price:1200,duration:'1 час',order:5,
+        pricingType:'hourly',extraHourPrice:1200,
+        priceTiers:[1200,2400,3300,4800,5200,6000].map((totalPrice,i)=>({hours:i+1,totalPrice,source:'existing'}))}
+    ];
+    for(const entry of defaults){
+      if(!migrated.serviceGroups.some(g=>g.id===entry.categoryId)){
+        migrated.serviceGroups.push({id:entry.categoryId,name:entry.categoryId==='mixing'?'Сведение':'Запись',order:migrated.serviceGroups.length+1});
+      }
+      const existing=migrated.serviceItems.find(x=>x.id===entry.id || (!x.archived&&x.name.trim().toLowerCase()===entry.name.toLowerCase()));
+      const item={mode:'fixed',active:true,...entry};
+      if(existing)Object.assign(existing,item,{id:existing.id,podcastType:entry.id});
+      else migrated.serviceItems.push(item);
+    }
+    migrated.podcastCatalogV1=true;
+  }
   migrated.services=migrated.serviceItems.filter(item=>!item.archived&&!item.hourlyReplacedBy).map(item=>item.name);
   // Existing booking snapshots take precedence over catalog defaults on every load.
   migrated.bookings = migrated.bookings.map((booking, index) => {
@@ -2291,6 +2310,7 @@ function serviceFieldLocks(service = {}) {
 }
 
 function serviceLockHint(service = {}) {
+  if (service.extraHourPrice!=null) return 'После 6 часов каждый следующий час +'+money(service.extraHourPrice);
   if (service.pricingType === 'hourly') return 'Выберите 1–8 часов. Итоговая цена рассчитана по тарифам этой услуги.';
   const locks = serviceFieldLocks(service);
   if (locks.price && locks.duration) return "Стоимость и длительность заданы выбранной услугой.";
@@ -2303,12 +2323,13 @@ function calculateHourlyServicePrice(service, durationHours) {
   return KrugHourly.calculateHourlyServicePrice(service, durationHours);
 }
 
-function hourlyDurationLabel(hours) { return `${hours} ${hours === 1 ? 'час' : hours < 5 ? 'часа' : 'часов'}`; }
+function hourlyDurationLabel(hours) { return `${hours} ${hours === 1 || hours === 21 ? 'час' : hours < 5 || hours >= 22 && hours <= 24 ? 'часа' : 'часов'}`; }
 function serviceDurationControl(service, value, id) {
   if (service.pricingType === 'hourly') {
     const selected = bookingDurationMinutes({duration:value}) / 60;
-    const historic = Number.isInteger(selected) && selected>=1 && selected<=8 ? '' : `<option selected value="${String(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">Сохранённая длительность: ${selected} ч</option>`;
-    return `<select name="duration" id="${id}" aria-label="Длительность" required>${historic}${Array.from({length:8},(_,i)=>i+1).map(hours=>`<option value="${hourlyDurationLabel(hours)}" ${selected===hours?'selected':''}>${hourlyDurationLabel(hours)}</option>`).join('')}</select>`;
+    const limit=service.extraHourPrice!=null?24:8;
+    const historic = Number.isInteger(selected) && selected>=1 && selected<=limit ? '' : `<option selected value="${String(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">Сохранённая длительность: ${selected} ч</option>`;
+    return `<select name="duration" id="${id}" aria-label="Длительность" required>${historic}${Array.from({length:limit},(_,i)=>i+1).map(hours=>`<option value="${hourlyDurationLabel(hours)}" ${selected===hours?'selected':''}>${hourlyDurationLabel(hours)}</option>`).join('')}</select>`;
   }
   const locked=serviceFieldLocks(service).duration;
   return `<input name="duration" id="${id}" class="${locked?'catalog-locked':''}" value="${String(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" ${locked?'readonly':''} />`;
@@ -4031,7 +4052,7 @@ function bookingFromForm(data) {
     autoReason: data.status==="отменено" ? existing?.autoReason : undefined,
     statusHistory: existing?.statusHistory || [],
     ...pricing,
-    ...(service.id==='svc-mixing'?mixingQuote(data,service,existing):{mixing:null})
+    ...(isMixService(service)?mixingQuote(data,service,existing):{mixing:null})
   };
 }
 
@@ -4800,7 +4821,7 @@ function bindViewEvents() {
       const row = document.querySelector(`[data-service-item-row="${button.dataset.saveServiceItem}"]`);
       const data = Object.fromEntries(new FormData(row));
       if (serviceById(button.dataset.saveServiceItem)?.pricingType === 'hourly') {
-        if (!saveHourlyServiceTiers(button.dataset.saveServiceItem, data)) { alert('Проверьте тарифы: все 8 цен должны быть неотрицательными числами.'); return; }
+        if (!saveHourlyServiceTiers(button.dataset.saveServiceItem, data)) { alert('Проверьте тарифы: все цены должны быть неотрицательными числами.'); return; }
         saveState(); render(); return;
       }
       state.serviceItems = state.serviceItems.map((service) =>
@@ -5049,7 +5070,7 @@ function bindViewEvents() {
     } else if (priceRule.mode === "fixed") {
       amount = priceRule.price;
     }
-    if (!archivedPayment && chosen?.id!=='svc-mixing' && amount < priceRule.min) {
+    if (!archivedPayment && !isMixService(chosen) && amount < priceRule.min) {
       alert(`Минимальная сумма для этой услуги: ${money(priceRule.min)}`);
       applyServicePrice(data.service);
       return;
@@ -5059,7 +5080,7 @@ function bindViewEvents() {
     const performer = paymentCategoryKey === "online" ? data.performer : "";
     const previousPayment = state.payments.find((item) => item.id === data.id);
     let mix=null;
-    if(chosen?.id==='svc-mixing'){
+    if(isMixService(chosen)){
       try{mix=mixingQuote(data,chosen,previousPayment)}catch(error){alert(error.message);return}
     }
     const payment = {

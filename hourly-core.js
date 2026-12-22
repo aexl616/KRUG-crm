@@ -21,8 +21,13 @@
   }
   function calculateHourlyServicePrice(service,durationHours) {
     const hours=Number(durationHours);
-    if(service?.pricingType!=='hourly'||!Number.isInteger(hours)||hours<1||hours>8)throw Error('Выберите длительность от 1 до 8 часов');
-    const tier=service.priceTiers?.find(t=>t.hours===hours);
+    const max=service?.extraHourPrice!=null?24:8;
+    if(service?.pricingType!=='hourly'||!Number.isInteger(hours)||hours<1||hours>max)throw Error('Выберите длительность от 1 до '+max+' часов');
+    let tier=service.priceTiers?.find(t=>t.hours===hours);
+    if(hours>6 && service.extraHourPrice!=null){
+      const base=service.priceTiers?.find(t=>t.hours===6);
+      tier={hours,totalPrice:money(base?.totalPrice+(hours-6)*service.extraHourPrice),source:'extra-hour'};
+    }
     if(!tier||!Number.isFinite(tier.totalPrice)||tier.totalPrice<0)throw Error('Тариф для этой длительности не задан');
     return {durationHours:hours,totalPrice:tier.totalPrice,effectiveHourlyRate:money(tier.totalPrice/hours),appliedTier:{...tier},source:tier.source};
   }

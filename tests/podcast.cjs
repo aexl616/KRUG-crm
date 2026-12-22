@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const {calculateHourlyServicePrice:price}=require('../hourly-core.js');
+const service={pricingType:'hourly',extraHourPrice:1200,priceTiers:[1200,2400,3300,4800,5200,6000].map((totalPrice,i)=>({hours:i+1,totalPrice}))};
+assert.equal(price(service,6).totalPrice,6000);
+assert.equal(price(service,7).totalPrice,7200);
+assert.equal(price(service,10).totalPrice,10800);
+const quote=vm.runInNewContext(fs.readFileSync(require.resolve('../mixing.js'),'utf8')+';mixingQuote');
+const mix={id:'svc-podcast-mix',price:3000};
+assert.equal(quote({mixPeople:4,mixVocal:'on'},mix).amount,3000);
+assert.equal(quote({podTracks:'on',podLength:'on',podEdits:'on'},mix).amount,4500);
