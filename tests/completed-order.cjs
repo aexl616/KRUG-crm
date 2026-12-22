@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const source=fs.readFileSync(require.resolve('../sales.js'),'utf8');
+const parts=source.slice(source.indexOf('const listBase=renderBookings;'),source.indexOf('const cal=renderCalendarBooking;'));
+const booking=(id,date,time,status='завершено')=>({id,date,time,status});
+const fixtures=[booking('old','2025-01-02','18:00'),booking('latest','2025-01-03','15:00'),booking('earlier','2025-01-03','09:00'),booking('future2','2099-01-03','10:00','подтверждено'),booking('future1','2099-01-02','10:00','заявка')];
+const ctx=vm.createContext({rows:fixtures,bookingStatusFilter:'',renderBookingCard:b=>'<p>'+b.id+'</p>',studioTimestamp:(d,t)=>Date.parse(d+'T'+t+':00Z')});
+vm.runInContext('function filteredBookings(){return rows.filter(b=>!bookingStatusFilter||b.status===bookingStatusFilter)};function renderBookings(){return filteredBookings().map(renderBookingCard).join("")};'+parts,ctx);
+const rendered=vm.runInContext('renderBookings()',ctx);
+assert.ok(rendered.indexOf('future1')<rendered.indexOf('future2'));
+assert.match(rendered,/<summary>Завершённые · 3<\/summary><p>latest<\/p><p>earlier<\/p><p>old<\/p>/);
+const filtered=vm.runInContext('bookingStatusFilter="завершено";renderBookings()',ctx);
+assert.match(filtered,/<details[^>]+open[^>]*><summary>Завершённые · 3<\/summary><p>latest<\/p><p>earlier<\/p><p>old<\/p>/);
+console.log('Completed bookings: latest date and time first, both in archive and filtered view.');
