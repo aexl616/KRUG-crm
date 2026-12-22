@@ -49,13 +49,19 @@ function verifyInitData(raw, botToken, { maxAgeSeconds = 86400 } = {}) {
   return { ...user, id: Number(user.id), authDate };
 }
 
+function verifyAnyInitData(raw) {
+ const tokens=[process.env.TELEGRAM_BOT_TOKEN,process.env.TELEGRAM_CLOUD_BOT_TOKEN].filter(Boolean);
+ if(!tokens.length)throw Object.assign(Error('TELEGRAM_AUTH_UNAVAILABLE'),{code:'TELEGRAM_AUTH_UNAVAILABLE'});
+ for(const token of tokens){try{return verifyInitData(raw,token);}catch(e){if(e.code!=='TELEGRAM_AUTH_INVALID')throw e;}}
+ throw Object.assign(Error('TELEGRAM_AUTH_INVALID'),{code:'TELEGRAM_AUTH_INVALID'});
+}
 function resolveTelegramUser(req, claimedUserId = null) {
   const required = process.env.TELEGRAM_AUTH_REQUIRED === '1';
-  const botToken = process.env.TELEGRAM_BOT_TOKEN || '';
+  const botToken = process.env.TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_CLOUD_BOT_TOKEN || '';
   const raw = String(req.headers['x-telegram-init-data'] || '');
   let verified = null;
 
-  if (raw && botToken) verified = verifyInitData(raw, botToken);
+  if (raw && botToken) verified = verifyAnyInitData(raw);
   else if (required) {
     const code = botToken ? 'TELEGRAM_AUTH_REQUIRED' : 'TELEGRAM_AUTH_UNAVAILABLE';
     throw Object.assign(new Error(code), { code });
@@ -78,4 +84,4 @@ function mapTelegramAuthError(error) {
   return null;
 }
 
-module.exports = { verifyInitData, resolveTelegramUser, mapTelegramAuthError };
+module.exports = { verifyInitData, verifyAnyInitData, resolveTelegramUser, mapTelegramAuthError };

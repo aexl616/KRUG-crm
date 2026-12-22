@@ -7,8 +7,8 @@ const rpc=(name,payload)=>supabaseServer(`rpc/${name}`,{method:'POST',body:JSON.
 function safeEqual(a,b){const l=Buffer.from(String(a||'')),r=Buffer.from(String(b||''));return l.length>0&&l.length===r.length&&crypto.timingSafeEqual(l,r);}
 function requireSecret(){if(!hasServerSecret())throw Error('SUPABASE_SERVER_SECRET_REQUIRED');}
 async function staged(stage,fn){try{return await fn();}catch(error){if(!error.stage)error.stage=stage;throw error;}}
-async function botCall(method,payload={}){
-  const token=process.env.TELEGRAM_BOT_TOKEN;
+async function botCall(method,payload={},channel='legacy'){
+  const token=channel==='cloud'?process.env.TELEGRAM_CLOUD_BOT_TOKEN:process.env.TELEGRAM_BOT_TOKEN;
   if(!token)throw Error('TELEGRAM_BOT_TOKEN_REQUIRED');
   let response,data;
   try{
@@ -21,40 +21,41 @@ async function botCall(method,payload={}){
   }
   return data.result;
 }
-function miniappUrl(){
-  const url=new URL(process.env.TELEGRAM_MINI_APP_URL||'https://krug-miniapp.vercel.app');
+function miniappUrl(channel='legacy'){
+  const url=new URL(channel==='cloud'?process.env.TELEGRAM_CLOUD_MINI_APP_URL:(process.env.TELEGRAM_MINI_APP_URL||'https://krug-miniapp.vercel.app'));
   if(url.protocol!=='https:'||url.username||url.password)throw Error('TELEGRAM_MINI_APP_URL_INVALID');return url.href;
 }
 const mode=require('../../apps/miniapp/mode');
 async function sendMessage(row){
+  const channel=row.delivery_channel==='cloud'?'cloud':'legacy';
   if(mode.wallet && ['welcome','start_repeat'].includes(row.kind)){
     const card=await rpc('krug_wallet',{p_telegram_user_id:row.telegram_user_id}).catch(()=>null);
     const visit=card?.nearest;
     const text=card?'КРУГ · Твои бонусы: '+card.balance+(visit?'\n\n'+({request:'Заявка',confirmed:'Ближайшая запись',in_progress:'Сейчас в студии'}[visit.status]||'Запись')+'\n'+visit.service+'\n'+visit.start+' МСК':'\n\nБлижайших записей нет.'):'КРУГ · Открой копилку, чтобы посмотреть баланс.';
-    const buttons=[[{text:'Открыть копилку',web_app:{url:miniappUrl()}}]];
+    const buttons=[[{text:'Открыть копилку',web_app:{url:miniappUrl(channel)}}]];
     if(!visit)buttons.push([{text:'Написать менеджеру',url:mode.manager}]);
-    return botCall('sendMessage',{chat_id:row.telegram_user_id,text,reply_markup:{inline_keyboard:buttons}});
+    return botCall('sendMessage',{chat_id:row.telegram_user_id,text,reply_markup:{inline_keyboard:buttons}},channel);
   }
   if(mode.wallet && row.button_target==='miniapp' && row.button_text)row={...row,button_text:'Открыть копилку'};
   const target=row.button_target||'miniapp';
-  const button=target==='miniapp'?{web_app:{url:miniappUrl()}}:{url:row.button_url};
+  const button=target==='miniapp'?{web_app:{url:miniappUrl(channel)}}:{url:row.button_url};
   const replyMarkup=row.reply_markup||(row.button_text&&target!=='none'?{inline_keyboard:[[{text:row.button_text,...button}]]}:null);
   return botCall('sendMessage',{chat_id:row.telegram_user_id,text:row.text,disable_web_page_preview:true,
     ...(row.parse_mode?{parse_mode:row.parse_mode}:{}),
-    ...(replyMarkup?{reply_markup:replyMarkup}:{})});
+    ...(replyMarkup?{reply_markup:replyMarkup}:{})},channel);
 }
-async function sendCommandLinks(userId){return botCall('sendMessage',{chat_id:userId,text:'Полезные ссылки КРУГ',disable_web_page_preview:true,reply_markup:linksReplyKeyboard()});}
-async function hideCommandMenu(userId){return botCall('sendMessage',{chat_id:userId,text:'Меню скрыто. Slash-команды продолжают работать.',reply_markup:{remove_keyboard:true}});}
-async function health(){
-  const configured=Boolean(process.env.TELEGRAM_BOT_TOKEN);
+async function sendCommandLinks(userId,channel='legacy'){return botCall('sendMessage',{chat_id:userId,text:'Полезные ссылки КРУГ',disable_web_page_preview:true,reply_markup:linksReplyKeyboard()},channel);}
+async function hideCommandMenu(userId,channel='legacy'){return botCall('sendMessage',{chat_id:userId,text:'Меню скрыто. Slash-команды продолжают работать.',reply_markup:{remove_keyboard:true}},channel);}
+async function botHealth(channel){
+  const cloud=channel==='cloud',configured=Boolean(cloud?process.env.TELEGRAM_CLOUD_BOT_TOKEN:process.env.TELEGRAM_BOT_TOKEN);
   if(!configured)return {configured:false,connected:false};
   try{
-    const [bot,hook]=await Promise.all([botCall('getMe'),botCall('getWebhookInfo')]);
-    return {configured:true,connected:true,username:bot.username,webhook_set:Boolean(hook.url),
-      webhook_matches:Boolean(process.env.TELEGRAM_WEBHOOK_URL)&&hook.url===process.env.TELEGRAM_WEBHOOK_URL,
-      pending_updates:hook.pending_update_count||0,last_error_at:hook.last_error_date||null};
+    const [bot,hook]=await Promise.all([botCall('getMe',{},channel),botCall('getWebhookInfo',{},channel)]);
+    const expected=cloud?process.env.TELEGRAM_CLOUD_WEBHOOK_URL:process.env.TELEGRAM_WEBHOOK_URL;
+    return {configured:true,connected:true,username:bot.username,webhook_set:Boolean(hook.url),webhook_matches:Boolean(expected)&&hook.url===expected,pending_updates:hook.pending_update_count||0,last_error_at:hook.last_error_date||null};
   }catch{return {configured:true,connected:false};}
 }
+async function health(){const [legacy,cloud]=await Promise.all([botHealth('legacy'),botHealth('cloud')]);return {...legacy,cloud};}
 async function processDueNotifications(limit=10){
   requireSecret();if(!process.env.TELEGRAM_BOT_TOKEN)throw Error('TELEGRAM_BOT_TOKEN_REQUIRED');
   const started=Date.now();

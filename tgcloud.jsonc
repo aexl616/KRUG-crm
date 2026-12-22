@@ -1,0 +1,14 @@
+{
+  "static": {
+    "source": "dist-tgcloud",
+    "headers": [
+      {
+        "path": "/*",
+        "set": {
+          "Cache-Control": "no-cache",
+          "Referrer-Policy": "no-referrer"
+        }
+      }
+    ]
+  }
+}

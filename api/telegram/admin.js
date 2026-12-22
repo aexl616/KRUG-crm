@@ -1,7 +1,7 @@
 'use strict';
 const {rpc,requireSecret,health}=require('../_lib/telegram');
 const {readJsonBody,apiError,applyPublicCors}=require('../_lib/http');
-const {verifyInitData,mapTelegramAuthError}=require('../_lib/telegram-auth');
+const {verifyAnyInitData,mapTelegramAuthError}=require('../_lib/telegram-auth');
 const content=require('../../telegram-content');
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 module.exports=async function(req,res){
@@ -13,7 +13,7 @@ module.exports=async function(req,res){
   try{
     requireSecret();let data;
     if(action==='preferences'){
-      const user=verifyInitData(String(req.headers['x-telegram-init-data']||''),process.env.TELEGRAM_BOT_TOKEN);
+      const user=verifyAnyInitData(String(req.headers['x-telegram-init-data']||''));
       data=await rpc('krug_telegram_preferences',{p_telegram_user_id:user.id,p_changes:body.changes??null});
     }else{
       const session=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');

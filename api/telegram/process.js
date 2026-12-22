@@ -8,7 +8,10 @@ module.exports=async function(req,res){
   if(webhook?req.method!=='POST':!['POST','GET'].includes(req.method))return apiError(res,405,'METHOD_NOT_ALLOWED');
   try{
     if(webhook){
-      if(!safeEqual(req.headers['x-telegram-bot-api-secret-token'],process.env.TELEGRAM_WEBHOOK_SECRET))return apiError(res,401,'WEBHOOK_UNAUTHORIZED');
+      const nativeAuthorized=safeEqual(req.headers['x-telegram-bot-api-secret-token'],process.env.TELEGRAM_WEBHOOK_SECRET);
+      const cloudAuthorized=Boolean(process.env.TELEGRAM_CLOUD_BOT_TOKEN)&&safeEqual(req.headers['x-krug-serverless-secret'],process.env.TG_SERVERLESS_BRIDGE_SECRET);
+      if(nativeAuthorized===cloudAuthorized)return apiError(res,401,'WEBHOOK_UNAUTHORIZED');
+      const channel=cloudAuthorized?'cloud':'legacy';
       requireSecret();
       const body=readJsonBody(req);
       if(!body||!Number.isSafeInteger(body.update_id))return apiError(res,400,'INVALID_UPDATE');
@@ -21,14 +24,14 @@ module.exports=async function(req,res){
       const command=commandFromInput(msg?.text);
       if(!member&&!command)return res.status(200).json({ok:true});
       const blocked=member?member.new_chat_member?.status==='kicked':null;
-      const update=await rpc('krug_telegram_update',{p_update_id:body.update_id,p_user_id:userId,p_name:user?.first_name||'Гость',p_username:user?.username||null,p_command:command,p_blocked:blocked});
+      const update=await rpc('krug_telegram_update_routed',{p_channel:channel,p_update_id:body.update_id,p_user_id:userId,p_name:user?.first_name||'Гость',p_username:user?.username||null,p_command:command,p_blocked:blocked});
       const response=res.status(200).json({ok:true});
       if(update?.duplicate)return response;
       if(command==='/hide_menu'){
-        await hideCommandMenu(userId).catch(()=>null);return response;
+        await hideCommandMenu(userId,channel).catch(()=>null);return response;
       }
       await processDueNotificationsQuietly(1);
-      if(command==='/start'&&!require('../../apps/miniapp/mode').wallet)await sendCommandLinks(userId).catch(()=>null);
+      if(command==='/start'&&!require('../../apps/miniapp/mode').wallet)await sendCommandLinks(userId,channel).catch(()=>null);
       return response;
     }
     const bearer=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
