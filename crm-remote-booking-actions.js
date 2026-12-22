@@ -148,6 +148,7 @@
     event.stopImmediatePropagation();
 
     const targetStatus = String(button.dataset.status || (button.dataset.action==='cancelBookingFromModal'?'отменено':''));
+    if (currentRole()==='manager' && targetStatus==='завершено') { alert('Расчёт по записи Mini App доступен сотруднику с правом приёма оплаты.'); return; }
     if (targetStatus === 'завершено') {
       openSettlement(booking);
       return;

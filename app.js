@@ -7,6 +7,7 @@ const studioBlockTypes = ["Тех. блок", "Уборка", "Ремонт", "�
 const accessRoles = [
   { id: "owner", label: "Владелец" },
   { id: "admin", label: "Админ" },
+  { id: "manager", label: "Управляющий" },
   { id: "engineer", label: "Звукорежиссёр" },
   { id: "staff", label: "Сотрудник" }
 ];
@@ -326,7 +327,7 @@ function normalizeLegacyState(nextState) {
   let users = (nextState.users || defaultState.users).map((user, index) => {
     const name = user.name === "Я" ? "AE XL" : user.name || `Сотрудник ${index + 1}`;
     const position = name === "AE XL" ? "Владелец" : user.position || (user.role === "admin" ? "Администратор" : "Звукорежиссёр");
-    const role = name === "AE XL"
+    const role = user.role === "manager" ? "manager" : name === "AE XL"
       ? "owner"
       : user.role === "owner" ? "owner"
         : user.role === "admin" ? "admin"
@@ -557,6 +558,10 @@ function isManagerRole() {
   return ["owner", "admin"].includes(currentRole());
 }
 
+function canOperateStudio() {
+  return isManagerRole() || currentRole() === "manager";
+}
+
 function isRestrictedRole() {
   return ["engineer", "staff"].includes(currentRole());
 }
@@ -565,6 +570,7 @@ function canViewSection(sectionId) {
   if (sectionId === 'expenses') return isManagerRole();
   const sections = {
     owner: ["dashboard", "calendar", "bookings", "clients", "finance", "payments", "payouts", "budget", "reports", "settings"],
+    manager: ["dashboard", "calendar", "bookings", "clients", "finance"],
     admin: ["dashboard", "calendar", "bookings", "clients", "payments", "payouts", "reports", "settings"],
     engineer: ["dashboard", "calendar", "bookings", "clients", "payouts"],
     staff: ["dashboard", "calendar", "bookings", "payouts"]
@@ -573,24 +579,24 @@ function canViewSection(sectionId) {
 }
 
 function canViewBooking(booking) {
-  if (isManagerRole()) return true;
+  if (canOperateStudio()) return true;
   return Boolean(booking?.employeeId && booking.employeeId === currentUser()?.id);
 }
 
 function canEditBooking(booking) {
-  return isManagerRole() || (isEngineer() && canViewBooking(booking));
+  return canOperateStudio() || (isEngineer() && canViewBooking(booking));
 }
 
 function canDeleteBooking(booking) {
-  return isManagerRole() && canViewBooking(booking) && booking?.source !== "miniapp";
+  return canOperateStudio() && canViewBooking(booking) && booking?.source !== "miniapp";
 }
 
 function canChangeBookingStatus(booking) {
-  return isManagerRole() || (canViewBooking(booking) && isRestrictedRole());
+  return canOperateStudio() || (canViewBooking(booking) && isRestrictedRole());
 }
 
 function canCreateBooking() {
-  return ["owner", "admin", "engineer"].includes(currentRole());
+  return ["owner", "admin", "manager", "engineer"].includes(currentRole());
 }
 
 function normalizedPhone(value) {
@@ -621,7 +627,7 @@ function findClient(value) {
 }
 
 function canViewClient(client) {
-  if (isManagerRole()) return true;
+  if (canOperateStudio()) return true;
   const resolved = findClient(client) || (typeof client === "string" ? { name: client } : client);
   return (state.bookings || []).some((booking) => canViewBooking(booking) && clientMatchesRecord(resolved, booking));
 }
@@ -655,7 +661,7 @@ function canManageEmployees() {
 }
 
 function canViewFinance() {
-  return isOwner();
+  return isOwner() || currentRole() === "manager";
 }
 
 function accessibleBookings() {
@@ -2435,7 +2441,7 @@ function calendarBookings() {
 }
 
 function renderCalendarFilters() {
-  const visibleEmployees = isManagerRole() ? state.users : [currentUser()].filter(Boolean);
+  const visibleEmployees = canOperateStudio() ? state.users : [currentUser()].filter(Boolean);
   return `
     <div class="calendar-filters">
       <select id="calendarEmployeeFilter" aria-label="Сотрудник">
@@ -2509,7 +2515,7 @@ function renderCalendar() {
             <button type="button" class="${calendarMode === "day" ? "active" : ""}" data-calendar-mode="day">День</button>
           </div>
           ${canCreateBooking() ? '<button class="btn" data-action="openBookingModal">Добавить запись</button>' : ""}
-          ${isManagerRole() ? '<button class="btn secondary" data-action="openStudioBlockModal">Заблокировать время</button>' : ""}
+          ${canOperateStudio() ? '<button class="btn secondary" data-action="openStudioBlockModal">Заблокировать время</button>' : ""}
         </div>
       </div>
       <div class="studio-options">
@@ -2620,7 +2626,7 @@ function renderBookingDetailsPanel() {
         ${canChangeBookingStatus(booking) && booking.status === "заявка" ? `<button class="btn" data-side-status-booking="${booking.id}" data-status="подтверждено">Подтвердить</button>` : ""}
         ${canChangeBookingStatus(booking) && booking.status === "подтверждено" ? `<button class="btn" data-side-status-booking="${booking.id}" data-status="в процессе">В процесс</button>` : ""}
         ${canChangeBookingStatus(booking) && booking.status === "в процессе" ? `<button class="btn" data-side-status-booking="${booking.id}" data-status="завершено">Завершить</button>` : ""}
-        ${isManagerRole() && !["завершено", "отменено"].includes(booking.status) ? `<button class="btn danger" data-side-status-booking="${booking.id}" data-status="отменено">Отменить</button>` : ""}
+        ${canOperateStudio() && !["завершено", "отменено"].includes(booking.status) ? `<button class="btn danger" data-side-status-booking="${booking.id}" data-status="отменено">Отменить</button>` : ""}
         ${canDeleteBooking(booking) ? `<button class="btn danger" data-side-delete-booking="${booking.id}">Удалить запись</button>` : ""}
       </div>
       <div class="status-history">
@@ -2645,7 +2651,7 @@ function renderStudioBlockDetailsPanel(block) {
         ${renderDetailRow("Занятость", conflicts.length ? `Конфликт студии · ${conflicts.length}` : "Студия заблокирована")}
       </div>
       <div class="booking-side-actions">
-        ${isManagerRole() ? `
+        ${canOperateStudio() ? `
         <button class="btn secondary" type="button" data-edit-studio-block="${block.id}">Редактировать</button>
         <button class="btn danger" type="button" data-delete-studio-block="${block.id}">Удалить блок</button>
         ` : '<span class="muted">Технический блок доступен только для просмотра.</span>'}
@@ -2755,7 +2761,7 @@ function renderBookingModal() {
           <div class="actions full modal-actions">
             <button class="btn" type="submit">Сохранить</button>
             ${editingBookingId ? '<button class="btn" type="button" data-action="completeBookingFromModal">Завершить</button>' : ""}
-            ${editingBookingId && isManagerRole() ? '<button class="btn secondary" type="button" data-action="cancelBookingFromModal">Отменить запись</button>' : ""}
+            ${editingBookingId && canOperateStudio() ? '<button class="btn secondary" type="button" data-action="cancelBookingFromModal">Отменить запись</button>' : ""}
             ${editingBookingId && canDeleteBooking(booking) ? '<button class="btn danger" type="button" data-action="deleteBookingFromModal">Удалить</button>' : ""}
             <button class="btn secondary" type="button" data-action="closeBookingModal">Закрыть</button>
           </div>
@@ -2864,7 +2870,7 @@ function filteredBookings() {
 function renderBookings() {
   const bookings = filteredBookings();
   const services = [...new Map([...catalogServices().map((service) => [service.id, service]), ...state.bookings.filter((booking) => booking.service).map((booking) => [booking.serviceId || booking.service, { id: booking.serviceId || booking.service, name: booking.service }])]).values()];
-  const employeeSource = isManagerRole() ? state.users : [currentUser()].filter(Boolean);
+  const employeeSource = canOperateStudio() ? state.users : [currentUser()].filter(Boolean);
   const employees = [...new Map([...employeeSource.map((user) => [user.id || user.name, user]), ...bookings.filter((booking) => booking.employee).map((booking) => [booking.employeeId || booking.employee, { id: booking.employeeId || booking.employee, name: booking.employee }])]).values()];
 
   return `
@@ -2902,7 +2908,7 @@ function renderBookingCard(booking) {
   const canConfirm = canChangeStatus && booking.status === "заявка";
   const canStart = canChangeStatus && ["заявка", "подтверждено"].includes(booking.status);
   const canComplete = canChangeStatus && booking.status !== "завершено" && booking.status !== "отменено";
-  const canCancel = isManagerRole() && booking.status !== "завершено" && booking.status !== "отменено";
+  const canCancel = canOperateStudio() && booking.status !== "завершено" && booking.status !== "отменено";
   return `
     <article class="booking-card ${selectedBookingId === booking.id ? "selected" : ""}" data-open-booking="${booking.id}" style="--employee-color:${color}">
       <div class="booking-card-head">
@@ -3280,8 +3286,8 @@ function renderClientDetail(clientValue) {
         </section>
         <section class="card section">
           <h3>Заметки</h3>
-          ${isManagerRole() ? `<form id="clientIntelligenceForm" class="form-grid"><input type="hidden" name="clientId" value="${client.id}" /><div class="field"><label>Статус</label><select name="status">${clientStatuses.map((status) => `<option ${client.status === status ? "selected" : ""}>${status}</option>`).join("")}</select><span class="field-note">Подсказка по данным: ${suggestedClientStatus(stats)}</span></div><div class="field"><label>Добавить тег</label><input name="tag" placeholder="Например: нужен фоллоу-ап" /></div><div class="client-tag-presets full">${clientTagPresets.map((tag) => `<button class="select-chip" type="button" data-add-client-tag="${client.id}" data-tag="${tag}">${tag}</button>`).join("")}</div><div class="field full"><label>Заметки</label><textarea name="notes" rows="5">${client.notes || ""}</textarea>${client.notesUpdatedAt ? `<span class="field-note">Обновлено: ${new Date(client.notesUpdatedAt).toLocaleString("ru-RU")}</span>` : ""}</div><button class="btn" type="submit">Сохранить</button></form>` : `<p>${client.notes || "Заметок пока нет."}</p>`}
-          ${(client.tags || []).length && isManagerRole() ? `<div class="client-edit-tags">${client.tags.map((tag) => `<button type="button" data-remove-client-tag="${client.id}" data-tag="${tag}">${tag}<span>×</span></button>`).join("")}</div>` : ""}
+          ${canOperateStudio() ? `<form id="clientIntelligenceForm" class="form-grid"><input type="hidden" name="clientId" value="${client.id}" /><div class="field"><label>Статус</label><select name="status">${clientStatuses.map((status) => `<option ${client.status === status ? "selected" : ""}>${status}</option>`).join("")}</select><span class="field-note">Подсказка по данным: ${suggestedClientStatus(stats)}</span></div><div class="field"><label>Добавить тег</label><input name="tag" placeholder="Например: нужен фоллоу-ап" /></div><div class="client-tag-presets full">${clientTagPresets.map((tag) => `<button class="select-chip" type="button" data-add-client-tag="${client.id}" data-tag="${tag}">${tag}</button>`).join("")}</div><div class="field full"><label>Заметки</label><textarea name="notes" rows="5">${client.notes || ""}</textarea>${client.notesUpdatedAt ? `<span class="field-note">Обновлено: ${new Date(client.notesUpdatedAt).toLocaleString("ru-RU")}</span>` : ""}</div><button class="btn" type="submit">Сохранить</button></form>` : `<p>${client.notes || "Заметок пока нет."}</p>`}
+          ${(client.tags || []).length && canOperateStudio() ? `<div class="client-edit-tags">${client.tags.map((tag) => `<button type="button" data-remove-client-tag="${client.id}" data-tag="${tag}">${tag}<span>×</span></button>`).join("")}</div>` : ""}
         </section>
       </div>
       ${stats.nextBooking ? `<section class="card section"><div class="section-head"><h3>Ближайшая запись</h3><span class="status-pill status-${stats.nextBooking.status.replaceAll(" ", "-")}">${statusTitle(stats.nextBooking.status)}</span></div>${renderClientBookingHistoryItem(stats.nextBooking)}</section>` : ""}
@@ -4083,6 +4089,7 @@ function completeBooking(bookingId) {
   delete booking.autoReason;
   booking.status = "завершено";
   upsertClientFromBooking(booking);
+  if (currentRole() === "manager") { booking.updatedAt = new Date().toISOString(); return; }
   const existingPayment = state.payments.find((payment) => payment.id === booking.paymentId || payment.bookingId === booking.id);
   if (existingPayment) {
     const updatedPayment = { ...existingPayment, ...paymentFromBooking(booking), id: existingPayment.id };
@@ -4400,7 +4407,7 @@ function bindViewEvents() {
   });
 
   document.querySelector("[data-action='openStudioBlockModal']")?.addEventListener("click", () => {
-    if (!isManagerRole()) {
+    if (!canOperateStudio()) {
       denyAccess();
       render();
       return;
@@ -4458,7 +4465,7 @@ function bindViewEvents() {
 
   document.querySelectorAll("[data-edit-studio-block]").forEach((button) => {
     button.addEventListener("click", () => {
-      if (!isManagerRole()) return;
+      if (!canOperateStudio()) return;
       editingStudioBlockId = button.dataset.editStudioBlock;
       studioBlockDraft = null;
       studioBlockModalOpen = true;
@@ -4468,7 +4475,7 @@ function bindViewEvents() {
 
   document.querySelectorAll("[data-delete-studio-block]").forEach((button) => {
     button.addEventListener("click", () => {
-      if (!isManagerRole()) return;
+      if (!canOperateStudio()) return;
       if (!confirmDestructive("Удалить технический блок?")) return;
       state.studioBlocks = (state.studioBlocks || []).filter((block) => block.id !== button.dataset.deleteStudioBlock);
       selectedStudioBlockId = null;
@@ -4616,7 +4623,7 @@ function bindViewEvents() {
 
   document.querySelector("[data-action='cancelBookingFromModal']")?.addEventListener("click", () => {
     if (!editingBookingId) return;
-    if (!isManagerRole()) return;
+    if (!canOperateStudio()) return;
     const booking = state.bookings.find((item) => item.id === editingBookingId);
     if (!confirmBookingPhrase(booking, "ОТМЕНА", "Отменить эту запись?")) return;
     updateBookingStatus(editingBookingId, "отменено");
@@ -4993,6 +5000,7 @@ function bindViewEvents() {
 
   document.querySelector("#paymentForm")?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!canViewPayment()) return;
     const data = Object.fromEntries(new FormData(event.target));
     const priceRule = servicePriceRule(data.service);
     let amount = Number(data.amount);
@@ -5092,7 +5100,7 @@ function bindViewEvents() {
 
   document.querySelector("#clientIntelligenceForm")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!isManagerRole()) return;
+    if (!canOperateStudio()) return;
     const data = Object.fromEntries(new FormData(event.target));
     const tag = String(data.tag || "").trim();
     state.clients = state.clients.map((client) => client.id === data.clientId ? {
@@ -5108,7 +5116,7 @@ function bindViewEvents() {
 
   document.querySelectorAll("[data-add-client-tag]").forEach((button) => {
     button.addEventListener("click", () => {
-      if (!isManagerRole()) return;
+      if (!canOperateStudio()) return;
       state.clients = state.clients.map((client) => client.id === button.dataset.addClientTag ? { ...client, tags: [...new Set([...(client.tags || []), button.dataset.tag])] } : client);
       saveState();
       render();
@@ -5117,7 +5125,7 @@ function bindViewEvents() {
 
   document.querySelectorAll("[data-remove-client-tag]").forEach((button) => {
     button.addEventListener("click", () => {
-      if (!isManagerRole()) return;
+      if (!canOperateStudio()) return;
       state.clients = state.clients.map((client) => client.id === button.dataset.removeClientTag ? { ...client, tags: (client.tags || []).filter((tag) => tag !== button.dataset.tag) } : client);
       saveState();
       render();

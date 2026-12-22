@@ -64,6 +64,16 @@ function financeTabs() {
 }
 renderFinance=function renderFinanceDashboard() {
   if(!currentUser() || !canViewFinance())return '<p>Нет доступа к финансовому обзору.</p>';
+  if(currentRole()==='manager'){
+    const totals=window.KrugCloudState?.overview?.();
+    if(!totals)return '<p class="muted">Ожидаем сводку из облака…</p>';
+    const cash={...totals,payouts:totals.payouts.map(p=>({...p,paidAt:p.date}))};
+    const s=KrugFinance.stats(cash,financePeriod);
+    return `<div class="finance-v2"><header class="f-toolbar"><div><h2>Обзор финансов</h2><p class="muted">Только просмотр</p></div>${financePeriodControl()}</header>
+      ${renderMonthFlow(s,cash)}
+      <div class="f-kpis f-primary">${financeMetric('Получено от клиентов',s.cashIn,'За период')}${financeMetric('Потрачено всего',KrugFinance.amount(s.expenses+s.payoutsPaid),'Расходы и выплаты')}${financeMetric('Осталось от поступлений',s.netCash,'За период')}</div>
+      <section class="card section"><dl class="f-ledger"><div><dt>Расходы студии</dt><dd>${money(s.expenses)}</dd></div><div><dt>Выплачено команде</dt><dd>${money(s.payoutsPaid)}</dd></div></dl></section></div>`;
+  }
   const s=financeStats(),p=s.plan,esc=financeEscape;
   return `<div class="finance-v2"><header class="f-toolbar"><div><h2>Деньги студии</h2><p class="muted">Оплаты, расходы и расчёты с командой — отдельно от прогнозов.</p></div>${financeTab!=='planning'?financePeriodControl():''}</header>
   ${financeTabs()}
@@ -86,7 +96,7 @@ renderFinance=function renderFinanceDashboard() {
 };
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-finance-tab]');
-  if(!button||!canViewFinance())return;
+  if(!button||!isOwner())return;
   const next=button.dataset.financeTab;
   if(!['money','attention','planning'].includes(next))return;
   financeTab=next;render();
@@ -117,7 +127,7 @@ function renderExpenses() {
 }
 document.addEventListener('click',event=>{
   const b=event.target.closest('button');if(!b)return;
-  if(b.hasAttribute('data-finance-apply')&&canManageExpenses()){
+  if(b.hasAttribute('data-finance-apply')&&(canManageExpenses()||canViewFinance())){
     const control=b.closest('.f-date-range'),start=control.querySelector('[data-finance-from]').value,end=control.querySelector('[data-finance-to]').value;
     if(!KrugFinance.validDate(start)||!KrugFinance.validDate(end)||start>end){control.querySelector('[data-finance-date-error]').textContent='Выберите обе даты. Начало периода не должно быть позже окончания.';return;}
     financePeriod={start,end};render();return;
@@ -128,7 +138,7 @@ document.addEventListener('click',event=>{
   if(b.dataset.expenseDelete&&deleteExpense(b.dataset.expenseDelete)){if(expenseEditingId===b.dataset.expenseDelete){expenseFormOpen=false;expenseEditingId=null;}financeFeedback='Расход удалён. Финансовые итоги обновлены.';render();}
 });
 document.addEventListener('change',event=>{
-  const el=event.target;if(!canManageExpenses())return;
+  const el=event.target;if(!canManageExpenses()&&!(canViewFinance()&&el.hasAttribute('data-finance-period')))return;
   if(el.hasAttribute('data-finance-period')){financePeriod=el.value;render();}
   if(el.hasAttribute('data-expense-category')){expenseCategoryFilter=el.value;refreshExpenseList();}
   if(el.hasAttribute('data-expense-recurring')){expenseRecurringFilter=el.value;refreshExpenseList();}

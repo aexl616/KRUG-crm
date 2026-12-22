@@ -6,6 +6,7 @@
   const COLLECTIONS = ['clients','bookings','payments','expenses','payouts','studioBlocks'];
   const VERSION_KEY = 'krug-crm-cloud-version-v1';
   let cloudVersion = Number(sessionStorage.getItem(VERSION_KEY) || 0);
+  let overview = null;
   let syncing = false;
   let bootstrapped = false;
   let pushTimer = null;
@@ -41,6 +42,10 @@
   function applySnapshot(remote) {
     if (!remote || typeof remote !== 'object') return false;
     let changed = false;
+    if (remote.overview && currentRole()==='manager') {
+      changed = JSON.stringify(overview)!==JSON.stringify(remote.overview);
+      overview = remote.overview;
+    }
     readCollections.forEach(key => {
       if (!Array.isArray(remote[key])) return;
       const next = clone(remote[key]);
@@ -141,6 +146,7 @@
   }
 
   function reset() {
+    overview = null;
     clearTimeout(pushTimer);
     syncing = false;
     bootstrapped = false;
@@ -171,6 +177,7 @@
 
   window.KrugCloudState = {
     pull, push, bootstrap, reset,
+    overview: () => currentRole()==='manager' ? overview : null,
     enabled: () => Boolean(token()),
     version: () => cloudVersion,
     permissions: () => ({read:[...readCollections],write:[...writeCollections]})

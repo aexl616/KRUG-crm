@@ -10,7 +10,7 @@
     try { return ['owner','admin'].includes(currentRole?.()); }
     catch { return false; }
   };
-  const positionForRole = role => role === 'owner' ? 'Владелец' : role === 'admin' ? 'Администратор' : role === 'engineer' ? 'Звукорежиссёр' : 'Сотрудник';
+  const positionForRole = role => role === 'owner' ? 'Владелец' : role === 'admin' ? 'Администратор' : role === 'manager' ? 'Управляющий' : role === 'engineer' ? 'Звукорежиссёр' : 'Сотрудник';
 
   async function request(action, payload = {}) {
     const auth = token();

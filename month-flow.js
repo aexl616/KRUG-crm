@@ -1,5 +1,5 @@
-function renderMonthFlow(stats) {
-  const flow=KrugFinance.monthFlow(state,stats.period,stats.asOf);
+function renderMonthFlow(stats,source=state) {
+  const flow=KrugFinance.monthFlow(source,stats.period,stats.asOf);
   if(!flow)return '';
   const {days,total,count,previous,delta}=flow;
   const month=new Date(stats.period.start+'T12:00:00');

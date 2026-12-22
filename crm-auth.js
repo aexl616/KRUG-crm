@@ -19,7 +19,7 @@
   const clone = value => JSON.parse(JSON.stringify(value));
 
   function rolePosition(role) {
-    return role === 'owner' ? 'Владелец' : role === 'admin' ? 'Администратор' : role === 'engineer' ? 'Звукорежиссёр' : 'Сотрудник';
+    return role === 'owner' ? 'Владелец' : role === 'admin' ? 'Администратор' : role === 'manager' ? 'Управляющий' : role === 'engineer' ? 'Звукорежиссёр' : 'Сотрудник';
   }
 
   function syncLocalUser(remote) {
@@ -50,6 +50,7 @@
       user.active = true;
     }
     if (!['owner','admin'].includes(user.role)) {
+      sessionStorage.removeItem('krug-app-admin-token');
       state.payments = [];
       state.expenses = [];
       state.payouts = [];
