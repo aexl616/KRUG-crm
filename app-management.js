@@ -43,7 +43,7 @@
   }
 
   function adminToken() {
-    return sessionStorage.getItem(TOKEN_KEY) || '';
+    return (typeof studioManagementToken==='function' && studioManagementToken()) || sessionStorage.getItem(TOKEN_KEY) || '';
   }
 
   async function adminRequest(action, payload = {}) {
@@ -113,13 +113,13 @@
   }
 
   function markNavActive() {
-    document.querySelectorAll('.nav button, .mobile-tabs button').forEach(button => button.classList.remove('active'));
+    if(ui.active)document.querySelectorAll('.nav button, .mobile-tabs button').forEach(button => button.classList.toggle('active',button.dataset.view==='clients'));
     document.querySelectorAll('.app-mgmt-nav-button').forEach(button => button.classList.toggle('active', ui.active));
   }
 
   function ensureButtons() {
     const allowed = canManage();
-    const navs = document.querySelectorAll('.nav, .mobile-tabs');
+    const navs = document.querySelectorAll('.studio-clients');
     if (!allowed) {
       document.querySelectorAll('.app-mgmt-nav-button').forEach(button => button.remove());
       if (ui.active) ui.active = false;
@@ -130,7 +130,7 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'app-mgmt-nav-button';
-      button.textContent = 'Mini App';
+      button.textContent = 'Профили и бонусы';
       button.addEventListener('click', () => openManagement());
       nav.appendChild(button);
     });
@@ -142,7 +142,7 @@
     ui.active = true;
     markNavActive();
     renderCurrent();
-    if (adminToken() && !ui.data) loadOverview({ syncLocal: true });
+    if (adminToken() && !ui.data) loadOverview({ syncLocal: !adminToken().startsWith('crm:') });
   }
 
   function contentNode() {
@@ -156,6 +156,11 @@
     markNavActive();
     if (!adminToken()) renderLocked(content);
     else renderDashboard(content);
+    const back=document.createElement('button');
+    back.type='button'; back.className='btn secondary'; back.textContent='← Клиенты';
+    back.onclick=()=>{ui.active=false;closeModal();render();};
+    if(adminToken().startsWith('crm:'))content.querySelector('#appMgmtLock')?.remove();
+    content.prepend(back);
   }
 
   function noticeMarkup() {
@@ -277,7 +282,7 @@
         </div>
         <div class="app-mgmt-client-actions">
           <button class="app-mgmt-btn ghost" type="button" data-points-client="${escapeHtml(client.id)}">± Баллы</button>
-          ${client.telegramUserId ? `<button class="app-mgmt-btn ${client.banned ? 'ghost' : 'danger'}" type="button" data-ban-client="${escapeHtml(client.id)}">${client.banned ? 'Unban' : 'Ban'}</button>` : ''}
+          ${client.telegramUserId ? `<button class="app-mgmt-btn ${client.banned ? 'ghost' : 'danger'}" type="button" data-ban-client="${escapeHtml(client.id)}">${client.banned ? 'Разблокировать' : 'Заблокировать'}</button>` : ''}
         </div>
       </article>`;
   }
@@ -309,11 +314,11 @@
         <header class="app-management-head">
           <div>
             <p class="app-management-kicker">КРУГ · MINI APP CONTROL</p>
-            <h1>Управление приложением</h1>
-            <p class="app-management-subtitle">Пользователи, баллы, блокировки и объединение клиентских профилей. Данные Mini App хранятся в Supabase; локальная клиентская база CRM синхронизируется сюда как отдельный источник.</p>
+            <h1>Профили и бонусы</h1>
+            <p class="app-management-subtitle">Баллы, доступ и объединение профилей клиентов.</p>
           </div>
           <div class="app-management-head-actions">
-            <button class="app-mgmt-btn ghost" id="appMgmtRefresh" type="button" ${ui.loading ? 'disabled' : ''}>${ui.loading ? 'Обновляем…' : 'Обновить'}</button>
+            <button class="app-mgmt-btn ghost" title="Синхронизировать клиентов CRM и обновить список" id="appMgmtRefresh" type="button" ${ui.loading ? 'disabled' : ''}>${ui.loading ? 'Обновляем…' : 'Синхронизировать'}</button>
             <button class="app-mgmt-btn ghost" id="appMgmtLock" type="button">Сменить ключ</button>
           </div>
         </header>
@@ -510,7 +515,7 @@
   function openBanModal(client) {
     const banned = !!client.banned;
     const form = modalShell(
-      `${banned ? 'Unban' : 'Ban'} · ${client.name}`,
+      `${banned ? 'Разблокировать' : 'Заблокировать'} · ${client.name}`,
       banned ? `Разблокировать Telegram ID ${client.telegramUserId}?` : `После блокировки Telegram ID ${client.telegramUserId} не сможет создавать новые записи через Mini App.`,
       banned ? '' : '<label class="app-mgmt-field">Причина<input name="reason" type="text" maxlength="500" placeholder="Причина блокировки"></label>',
       banned ? 'Разблокировать' : 'Заблокировать',
@@ -534,7 +539,7 @@
   }
 
   root.addEventListener('click', event => {
-    const nativeNav = event.target.closest('.nav button:not(.app-mgmt-nav-button), .mobile-tabs button:not(.app-mgmt-nav-button)');
+    const nativeNav = event.target.closest('[data-view], .mobile-tabs button:not(.app-mgmt-nav-button)');
     if (!nativeNav) return;
     ui.active = false;
     closeModal();
@@ -542,9 +547,10 @@
 
   const observer = new MutationObserver(() => {
     if (!document.querySelector('.app-shell')) {
-      ui.active = false;
+      ui.active = false;ui.data=null;
       return;
     }
+    if(!canManage()){ui.data=null;ui.active=false;}
     ensureButtons();
     if (ui.active && !contentNode()?.querySelector('.app-management-screen')) renderCurrent();
   });

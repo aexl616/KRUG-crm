@@ -110,8 +110,8 @@
   }
   function ensure(){
     if(!allowed()){document.querySelectorAll('[data-tg-open]').forEach(n=>n.remove());dialog?.close();return;}
-    for(const nav of root.querySelectorAll('.nav,.mobile-tabs')){
-      if(nav.querySelector('[data-tg-open]'))continue;const b=document.createElement('button');b.type='button';b.dataset.tgOpen='';b.textContent='Telegram';b.onclick=open;nav.append(b);
+    for(const nav of root.querySelectorAll('.krug-nav,.krug-more-menu nav')){
+      if(nav.querySelector('[data-tg-open]'))continue;const b=document.createElement('button');b.type='button';b.dataset.tgOpen='';b.textContent='Коммуникации';b.onclick=()=>{nav.closest('dialog')?.close();open()};nav.append(b);
     }
   }
   new MutationObserver(()=>queueMicrotask(ensure)).observe(root,{childList:true,subtree:true});ensure();

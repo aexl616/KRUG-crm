@@ -220,7 +220,7 @@ let editingStudioBlockId = null;
 let studioBlockDraft = null;
 let selectedStudioBlockId = null;
 let calendarMode = state.calendarSettings?.mode === "day" ? "day" : "week";
-let calendarDate = state.calendarSettings?.date || new Date().toISOString().slice(0, 10);
+let calendarDate = todayKey();
 let calendarWeekStart = weekStart(calendarDate);
 let calendarEmployeeFilter = state.calendarSettings?.employee || "";
 let calendarStatusFilter = state.calendarSettings?.status || "";
@@ -682,7 +682,7 @@ function switchLocalUser(userId) {
   payoutStatusFilter = "";
   payoutPeriodFilter = "all";
   payoutProblemsOnly = false;
-  accessNotice = `Режим просмотра: ${user.name} · ${roleLabel(user.role)}.`;
+  accessNotice = "";
   saveState();
   return true;
 }
@@ -888,6 +888,7 @@ function render() {
       ${renderSidebar()}
       <section class="content">
         ${renderTopbar()}
+        ${typeof studioTabs==="function"?studioTabs():""}
         ${dataStorageNotice ? `<div class="access-notice" role="alert">${dataStorageNotice}</div>` : ""}
         ${accessNotice ? `<div class="access-notice" role="status"><strong>${accessNotice}</strong><button class="icon-btn" type="button" data-action="closeAccessNotice">×</button></div>` : ""}
         ${view === "calendar" ? renderCalendar() : ""}
@@ -937,7 +938,7 @@ function renderLogin() {
             <span>внутренняя CRM студии</span>
           </div>
         </div>
-        <span class="preview-badge">Preview</span>
+        
         <h1>Вход</h1>
         ${dataStorageNotice ? `<div class="access-notice" role="alert">${dataStorageNotice}</div>` : ""}
         <p class="muted">Внутреннее приложение KRUG CRM для сотрудников студии.</p>
@@ -2511,9 +2512,13 @@ function renderCalendar() {
           ${isManagerRole() ? '<button class="btn secondary" data-action="openStudioBlockModal">Заблокировать время</button>' : ""}
         </div>
       </div>
-      ${renderCalendarFilters()}
+      <div class="studio-options">
+        <details ${calendarEmployeeFilter || calendarStatusFilter || calendarServiceFilter?'open':''}><summary>Фильтры</summary>${renderCalendarFilters()}</details>
+        ${calendarMode==='day'?'<details><summary>Сводка и свободные окна</summary>':''}
       ${calendarMode === "day" ? renderDaySummary(calendarDate, visibleBookings.filter((booking) => booking.date === calendarDate)) : ""}
       ${calendarMode === "day" ? renderDayAvailability(calendarDate) : ""}
+      ${calendarMode==='day'?'</details>':''}
+      </div>
       <div class="calendar-workspace">
         <section class="card calendar-grid" style="--calendar-days:${days.length};--calendar-hour-height:${CALENDAR_HOUR_HEIGHT*generalSettings().calendarSlotMinutes/60}px;--settings-slot-height:${CALENDAR_HOUR_HEIGHT*generalSettings().calendarSlotMinutes/60}px">
           <div class="calendar-corner"></div>
@@ -2527,7 +2532,7 @@ function renderCalendar() {
             )
             .join("")}
         </section>
-        ${renderBookingDetailsPanel()}
+        ${selectedBookingId || selectedStudioBlockId ? renderBookingDetailsPanel() : ""}
       </div>
     </section>
   `;
@@ -2536,7 +2541,7 @@ function renderCalendar() {
 function displayTime(value) {const [h,m]=String(value).split(':').map(Number);return generalSettings().timeFormat==='12h'?`${h%12||12}:${String(m||0).padStart(2,'0')} ${h<12?'AM':'PM'}`:value;}
 function renderCalendarSlot(day,hour,today) {
   const start=hour*60,end=start+generalSettings().calendarSlotMinutes;
-  const bookings=calendarBookings().filter(b=>b.date===day&&bookingStartMinutes(b)>=start&&bookingStartMinutes(b)<end);
+  const bookings=calendarBookings().filter(b=>(!b.autoReason||b.status!=="отменено"||calendarStatusFilter||selectedBookingId===b.id)&&b.date===day&&bookingStartMinutes(b)>=start&&bookingStartMinutes(b)<end);
   const blocks=state.studioBlocks.filter(b=>b.date===day&&isActiveStudioBlock(b)&&bookingStartMinutes(b)>=start&&bookingStartMinutes(b)<end);
   return `<button class="calendar-slot ${isWorkingDay(day)?'':'nonworking'} ${day===today?'today':''}" data-calendar-slot="${day}|${formatMinutes(start)}" title="${isWorkingDay(day)?'Создать запись':'Нерабочий день'}">${bookings.map(renderCalendarBooking).join('')}${blocks.map(renderCalendarStudioBlock).join('')}</button>`;
 }
@@ -2555,7 +2560,7 @@ function renderCalendarBooking(booking) {
       <span class="calendar-booking-employee"><b></b>${booking.employee || "Сотрудник не указан"}</span>
       <span class="calendar-booking-meta">${Number(booking.amount || 0) ? money(booking.amount) : "Стоимость не указана"}</span>
       <div class="calendar-booking-badges">
-        <em class="calendar-status-badge">${statusTitle(booking.status)}</em>
+        <em class="calendar-status-badge">${typeof studioStatus==="function"?studioStatus(booking):statusTitle(booking.status)}</em>
         ${studioConflicts.length ? '<em class="calendar-conflict-badge">Студия занята</em>' : employeeConflicts.length ? '<em class="calendar-conflict-badge secondary">Сотрудник занят</em>' : ""}
       </div>
     </article>
@@ -2657,7 +2662,7 @@ function renderBookingModal() {
   const booking = state.bookings.find((item) => item.id === editingBookingId) || bookingSlotDraft || {};
   const service = serviceById(booking.serviceId) || serviceByName(booking.serviceName || booking.service) || catalogServices()[0] || {};
   const selectedCategoryId = service.categoryId || catalogGroups()[0]?.id || "";
-  const visibleServices = catalogServices().filter((item) => item.categoryId === selectedCategoryId && (item.active !== false || item.id === service.id));
+  const visibleServices = catalogServices().filter(item => item.active !== false || item.id === service.id);
   if (booking.id && !visibleServices.some(item=>item.id===service.id)) visibleServices.unshift(service);
   const filteredEmployee = currentRole() === "engineer" ? currentUser() : state.users.find((user) => user.id === calendarEmployeeFilter);
   const defaultEmployee = filteredEmployee?.name || currentUser()?.name || activeEmployees()[0]?.name || "";
@@ -2699,16 +2704,18 @@ function renderBookingModal() {
             <label>Telegram</label>
             <input name="telegram" value="${booking.telegram || ""}" />
           </div>
-          <div class="field">
-            <label>Категория услуги</label>
-            <select name="categoryId" id="bookingCategorySelect" required>
+          <div hidden>
+            <select name="categoryId" id="bookingCategorySelect">
               ${catalogGroups().map((group) => `<option value="${group.id}" ${selectedCategoryId === group.id ? "selected" : ""}>${group.name}</option>`).join("")}
             </select>
           </div>
           <div class="field">
             <label>Услуга</label>
             <select name="serviceId" id="bookingServiceSelect" required>
-              ${visibleServices.map((item) => `<option value="${item.id}" ${((booking.serviceId || service.id) === item.id) ? "selected" : ""}>${item.name}</option>`).join("")}
+              ${[...new Set(visibleServices.map(s=>s.categoryId))].map(id=>{
+                const group=catalogGroups().find(g=>g.id===id);
+                return `<optgroup label="${escapeSettingsText(group?.name||'Прочие')}">${visibleServices.filter(s=>s.categoryId===id).map(s=>`<option value="${escapeSettingsText(s.id)}" ${service.id===s.id?'selected':''}>${escapeSettingsText(s.name)}</option>`).join('')}</optgroup>`;
+              }).join('')}
             </select>
           </div>
           <div class="field">
@@ -2848,7 +2855,7 @@ function filteredBookings() {
   return [...accessibleBookings()]
     .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
     .filter((booking) => !bookingDateFilter || booking.date === bookingDateFilter)
-    .filter((booking) => !bookingStatusFilter || booking.status === bookingStatusFilter)
+    .filter((booking) => !bookingStatusFilter || booking.status === bookingStatusFilter || (bookingStatusFilter==="no_show" && booking.status==="отменено" && booking.autoReason==="no_show"))
     .filter((booking) => !bookingServiceFilter || booking.serviceId === bookingServiceFilter || booking.service === bookingServiceFilter)
     .filter((booking) => !bookingEmployeeFilter || booking.employeeId === bookingEmployeeFilter || booking.employee === bookingEmployeeFilter)
     .filter((booking) => !search || [booking.clientName, booking.client, booking.phone, booking.telegram].some((value) => String(value || "").toLowerCase().includes(search)));
@@ -3377,10 +3384,15 @@ function renderPayouts() {
         </div>
         ${employeeStats.length && !hasCompletedBookings ? '<div class="payout-accrual-empty"><strong>Пока нет начислений по действующим условиям сотрудников.</strong></div>' : ""}
         <div class="employee-payout-grid">
-          ${employeeStats.map((stats) => renderEmployeePayoutCard(stats, warnings)).join("") || renderEmptyState("Нет сотрудников", "Добавьте сотрудников в настройках, чтобы считать выплаты.")}
+          ${employeeStats.map(stats => `<details class="studio-pay">
+            <summary><strong>${escapeSettingsText(stats.employee.name)}</strong>
+            <span>Начислено <b>${money(stats.totalEarned)}</b></span>
+            <span>Выдано <b>${money(stats.totalPaid)}</b></span>
+            <span>Доступно <b>${money(stats.availableToPay)}</b>${stats.overpaid>0?' · Переплата':''}</span></summary>
+            ${renderEmployeePayoutCard(stats,warnings)}</details>`).join("") || renderEmptyState("Нет сотрудников", "Добавьте сотрудников в настройках, чтобы считать выплаты.")}
         </div>
       </section>
-      ${canViewFinancialWarnings() ? `<section class="card section">
+      ${canViewFinancialWarnings() && warnings.length ? `<section class="card section">
         <div class="section-head"><h2>Финансовые предупреждения</h2><span class="select-chip">${warnings.length}</span></div>
         ${renderFinancialWarnings(warnings)}
       </section>` : ""}
@@ -3981,6 +3993,7 @@ function bookingFromForm(data) {
     paymentId: existing?.paymentId || "",
     createdAt,
     updatedAt: now,
+    autoReason: data.status==="отменено" ? existing?.autoReason : undefined,
     statusHistory: existing?.statusHistory || [],
     ...pricing
   };
@@ -4067,6 +4080,7 @@ function completeBooking(bookingId) {
   if (booking.status !== "завершено") {
     appendStatusHistory(booking, "завершено", "завершена");
   }
+  delete booking.autoReason;
   booking.status = "завершено";
   upsertClientFromBooking(booking);
   const existingPayment = state.payments.find((payment) => payment.id === booking.paymentId || payment.bookingId === booking.id);
@@ -4103,6 +4117,7 @@ function updateBookingStatus(bookingId, status) {
   if (booking.status !== status) {
     appendStatusHistory(booking, status, status === "в процессе" ? "в процессе" : status === "отменено" ? "отменена" : "статус изменён");
   }
+  if(status!=="отменено")delete booking.autoReason;
   booking.status = status;
   booking.updatedAt = new Date().toISOString();
   upsertClientFromBooking(booking);
@@ -4537,6 +4552,7 @@ function bindViewEvents() {
   document.querySelector("#bookingServiceSelect")?.addEventListener("change", (event) => {
     const service = serviceById(event.target.value) || serviceByName(event.target.value);
     if (!service) return;
+    event.target.form.elements.categoryId.value=service.categoryId;
     applyBookingServiceFields(service, event.target.form);
     updateBookingConflictWarning();
   });

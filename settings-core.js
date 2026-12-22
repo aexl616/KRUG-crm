@@ -24,6 +24,7 @@
   function earningRule(e,p){return {...employeeParams(e,p),completedOnly:p.completedOnly,includeCancelled:p.includeCancelled,rounding:p.rounding};}
   function calculateEmployeeEarning(b,e={},p=payoutDefaults){
     const rule=b.earningSnapshot && b.earningSnapshot.employeeId===(e.id||b.employeeId)?b.earningSnapshot:earningRule(e,p);
+    if(b.autoReason && b.status==='отменено')return 0;
     if(b.status==='отменено'?!rule.includeCancelled:rule.completedOnly&&b.status!=='завершено')return 0;
     let value=rule.payoutMode==='fixed_per_hour'?durationHours(b)*rule.payoutHourlyRate:rule.payoutMode==='fixed_per_booking'?rule.payoutFixedAmount:Number(b.amount||0)*rule.payoutPercent/100;
     if(rule.rounding)value=Math.round(value/rule.rounding)*rule.rounding;

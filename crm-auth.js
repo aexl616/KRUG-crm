@@ -123,7 +123,10 @@
       bootstrap.className = 'crm-bootstrap-link';
       bootstrap.dataset.crmBootstrap = 'true';
       bootstrap.textContent = 'Первичная настройка владельца';
-      submit.insertAdjacentElement('afterend', bootstrap);
+      const setup=document.createElement('details');
+      setup.innerHTML='<summary>Первый запуск студии</summary>';
+      setup.append(bootstrap);
+      submit.insertAdjacentElement('afterend', setup);
     }
   }
 
@@ -234,6 +237,7 @@
 
   function clearSession({ renderLogin = true } = {}) {
     sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem('krug-app-admin-token');
     sessionStorage.removeItem(SESSION_USER_KEY);
     sessionStorage.removeItem(VERSION_KEY);
     if (typeof state !== 'undefined') state.sessionUserId = null;
@@ -332,6 +336,7 @@
     const token = sessionToken();
     if (token) request('logout', {}, { tokenOverride: token }).catch(() => {});
     sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem('krug-app-admin-token');
     sessionStorage.removeItem(SESSION_USER_KEY);
     sessionStorage.removeItem(VERSION_KEY);
   }, true);

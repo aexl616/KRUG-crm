@@ -34,7 +34,7 @@
   }
 
   async function request(action) {
-    const token = sessionStorage.getItem(TOKEN_KEY) || '';
+    const token = (typeof studioManagementToken==='function' && studioManagementToken()) || sessionStorage.getItem(TOKEN_KEY) || '';
     if (!token) return null;
     const response = await fetch(API_URL, {
       method: 'POST',
@@ -181,6 +181,7 @@
         serviceName: String(remote.serviceName || 'Услуга Mini App'),
         service: String(remote.serviceName || 'Услуга Mini App'),
         amount: Number(remote.price || 0),
+        autoReason:remote.autoReason||null,
         status: statusMap[remote.status] || 'заявка',
         comment: String(remote.comment || ''),
         paymentStatus: String(remote.paymentStatus || 'unpaid'),
@@ -264,7 +265,7 @@
   }
 
   async function syncNow() {
-    if (syncing || !sessionStorage.getItem(TOKEN_KEY)) return;
+    if (!currentUser() || syncing || (!(typeof studioManagementToken==='function' && studioManagementToken()) && !sessionStorage.getItem(TOKEN_KEY))) return;
     if (typeof state === 'undefined' || typeof saveState !== 'function') return;
     syncing = true;
     try {
@@ -272,7 +273,7 @@
       if (!overview || !bookings) return;
       const fingerprint = JSON.stringify({
         clients: (overview.clients || []).map(row => [row.id,row.updatedAt,row.category,row.banned,row.loyaltyBalance]),
-        bookings: (bookings || []).map(row => [row.id,row.status,row.date,row.startTime,row.endTime,row.paymentStatus,row.paidAt,row.paidAmount,row.paymentMethod,row.bonusReserved,row.amountDue,row.staffId,row.staffName])
+        bookings: (bookings || []).map(row => [row.id,row.status,row.autoReason,row.date,row.startTime,row.endTime,row.paymentStatus,row.paidAt,row.paidAmount,row.paymentMethod,row.bonusReserved,row.amountDue,row.staffId,row.staffName])
       });
       if (fingerprint === lastFingerprint) return;
 

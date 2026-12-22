@@ -43,7 +43,11 @@ module.exports = async function handler(req, res) {
 
   try {
     let data;
-    if (action === 'get') {
+    if (['clockGet','clockSave','restoreSession'].includes(action)) {
+      data = await rpc('krug_studio_clock', {p_session:token,p_args:{
+        action, enabled:body.enabled, grace:body.grace, id:body.id
+      }});
+    } else if (action === 'get') {
       data = await rpc('krug_crm_state_get_session', { p_session: token });
     } else if (action === 'put') {
       const expectedVersion = Number(body.expectedVersion);
@@ -68,3 +72,4 @@ module.exports = async function handler(req, res) {
     return apiError(res, status, code, message, extra);
   }
 };
+

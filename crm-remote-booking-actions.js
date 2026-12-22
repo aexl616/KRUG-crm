@@ -29,7 +29,7 @@
   }
 
   async function request(action, payload = {}) {
-    const token = sessionStorage.getItem(TOKEN_KEY) || '';
+    const token = (typeof studioManagementToken==='function' && studioManagementToken()) || sessionStorage.getItem(TOKEN_KEY) || '';
     if (!token) throw new Error('Нужен ключ управления Mini App. Открой раздел Mini App и авторизуйся.');
     const response = await fetch(API_URL, {
       method: 'POST',

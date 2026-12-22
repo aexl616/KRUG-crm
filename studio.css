@@ -1,0 +1,135 @@
+/* KRUG 0.13. Shared layout after legacy component styles. */
+:root{--accent:#ff6633;--line-studio:#2c2d30;color-scheme:dark}
+body .app-shell .content{padding:20px 26px 26px!important;min-width:0}
+body .app-shell .krug-topbar{margin:0 0 16px!important;padding:0 0 14px!important}
+.krug-page-title p,.krug-command-button strong,.krug-command-button>span,.calendar-toolbar p,.crm-page-actions [data-action=openBookingModal],.calendar-toolbar [data-action=openBookingModal],.studio-empty .crm-section-head,.booking-modal .modal-head p,#bookingModalForm>.ux-form-intro:first-child{display:none!important}
+body .krug-nav button,body .krug-nav [data-tg-open]{font-size:14px!important;min-height:42px}
+body .krug-nav [data-tg-open]{order:4}
+body .krug-nav [data-view=settings]{order:5}
+body .krug-nav button.active{background:#ff66331a!important;color:#ff9266!important}
+.studio-tabs,.studio-options{display:flex;flex-wrap:wrap;align-items:start;gap:6px;margin-bottom:12px}
+.studio-tabs button,.studio-options summary,.studio-more summary,.studio-category summary,.studio-fold>summary,.login-card details summary{background:transparent;color:#babcc1;border:0;padding:9px 13px;border-radius:9px;font:inherit;cursor:pointer}
+.studio-tabs button{font-size:14px;min-height:38px}
+.studio-tabs button.active,.studio-tabs button:hover,summary:hover,.studio-tabs .app-mgmt-nav-button:hover{background:#252629!important;color:white!important}
+.studio-options details[open]{width:100%}
+.studio-options summary,.studio-more summary,.login-card details summary{padding-left:0;font-size:13px}
+.studio-fold,.studio-category,.studio-pay{border-bottom:1px solid var(--line-studio);min-width:0}
+.studio-fold>summary,.studio-pay>summary,.studio-category>summary{cursor:pointer;padding:15px 10px;color:#eee;font-size:14px}
+.studio-fold[open]>form>h3:first-child,.studio-fold[open]>form>h4:first-child{display:none}
+body .content .calendar-page .calendar-workspace{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:12px!important}
+body .content .calendar-workspace:has(.krug-booking-inspector:not([hidden])){grid-template-columns:minmax(0,1fr) 300px!important}
+body .content .calendar-page .calendar-grid{height:clamp(335px,calc(100dvh - 295px),1000px)!important;max-height:none!important;overflow:auto!important;align-content:start;scroll-padding-top:50px;overscroll-behavior:contain}
+body .calendar-page .calendar-grid :is(.calendar-corner,.calendar-day-head){position:sticky!important;top:0;z-index:20;background:#1b1c1e!important}
+body .calendar-page .calendar-grid .calendar-day-head.today{color:#ff9165!important;background:#34231d!important}
+body .calendar-page .calendar-grid .calendar-hour{position:sticky!important;left:0;z-index:12;background:#151619}
+body .calendar-page .calendar-grid .calendar-corner{left:0;z-index:22}
+body .calendar-page .calendar-toolbar{padding:0!important;align-items:center!important}
+body .calendar-page .calendar-toolbar h2{font-size:17px!important}
+body .calendar-page .calendar-toolbar .actions button{font-size:13px!important;min-height:36px!important}
+body .calendar-page{gap:6px!important}
+body .calendar-page .studio-options{margin:0}
+body .calendar-page .krug-inspector-empty{display:none!important}
+body .content .employee-payout-grid{display:block!important}
+.studio-pay>summary{display:grid;grid-template-columns:1.2fr repeat(3,1fr) 16px;align-items:center;gap:10px}
+.studio-pay>summary:after{content:'＋';color:var(--accent)}
+.studio-pay[open]>summary:after{content:'−'}
+.studio-pay>summary span{font-size:12px;color:#b1b2b5}
+.studio-pay>summary b{display:block;color:white;font-size:15px}
+.studio-pay>summary span:last-child b{color:#ff915d}
+body .booking-modal #bookingModalForm{gap:11px 16px!important}
+body .booking-modal #bookingModalForm label{font-size:13px!important;color:#d4d4d6}
+#bookingModalForm .studio-more{grid-column:1/-1}
+#bookingModalForm .studio-more .form-grid{margin:8px 0}
+#bookingModalForm #bookingAmountInput{font-size:17px;color:#ff946a;font-weight:650}
+body .booking-modal #bookingModalForm .field-note{font-size:12px}
+body .booking-modal #bookingModalForm [hidden]{display:none!important}
+body .content .crm-clean-section.studio-empty{border:1px dashed #38383c!important;text-align:center;padding:36px!important}
+body .content .finance-v2 .f-toolbar p,body .content .payouts-page .section-head p{display:none}
+body .content .finance-v2 .f-kpis{margin-block:12px}
+@media(max-width:1050px){
+body .content .calendar-workspace:has(.krug-booking-inspector:not([hidden])){grid-template-columns:minmax(0,1fr)!important}
+body .calendar-workspace .krug-booking-inspector{grid-row:1}
+body .content .calendar-page .calendar-toolbar{grid-template-columns:1fr!important;gap:8px!important}
+body .content .calendar-page .calendar-toolbar .actions{justify-content:flex-start!important}
+}
+@media(max-width:940px){
+body .app-shell .content{padding:14px 14px 95px!important}
+body .app-shell .krug-mobile-tabs{grid-template-columns:repeat(4,1fr)!important}
+body .crm-page-actions [data-action=openBookingModal],body .calendar-toolbar [data-action=openBookingModal]{display:inline-flex!important}
+body .calendar-page .calendar-workspace .calendar-grid{grid-template-columns:48px repeat(var(--calendar-days),minmax(97px,1fr))!important;height:max(340px,calc(100dvh - 380px))!important}
+body .app-shell .studio-tabs{flex-wrap:nowrap;overflow-x:auto}
+.studio-tabs button{white-space:nowrap;min-height:42px}
+.studio-pay>summary{grid-template-columns:1fr 1fr}
+.studio-pay>summary:after{display:none}
+.studio-pay>summary strong{color:#ff9569}
+body .calendar-page .calendar-toolbar .actions button{min-height:40px!important}
+body .content .calendar-page .calendar-toolbar .actions>*{width:auto!important;flex:0 1 auto!important}
+}
+[data-clock-notice]:not([hidden]){padding:12px 16px;margin-bottom:12px;border-left:3px solid #ff6633;color:#ffb390;background:#241912}
+[data-clock-controls] label{display:flex;align-items:center;gap:12px}
+[data-clock-controls] input{width:auto;max-width:95px}
+body .studio-tabs .app-mgmt-nav-button{width:auto!important;margin:0!important}
+@media(max-width:940px){
+body .krug-command-button>span{display:inline!important}
+body .app-shell .krug-topbar .krug-command-button{display:none!important}
+body .calendar-workspace:has(.krug-booking-inspector) .calendar-grid{display:none!important}
+}
+body .calendar-page .calendar-slot.studio-now:after{content:'';position:absolute;inset:var(--clock-position) 0 auto;height:2px;z-index:10;background:#ff6633;pointer-events:none}
+body .calendar-slot .calendar-booking.status-отменено{opacity:.65}
+body .content .calendar-slot .calendar-booking.status-заявка{border-left:3px solid #e7bd60!important}
+body .content .calendar-slot .calendar-booking.status-подтверждено{border-left:3px solid #679bef!important}
+body .content .calendar-slot .calendar-booking.status-в-процессе{border-left:3px solid #ff6633!important}
+body .content .calendar-slot .calendar-booking.status-завершено{border-left:3px solid #65bb92!important}
+body .content .studio-fold>summary,body .content .studio-category>summary{list-style-position:inside}
+body .content .settings-grid:has(#userForm){grid-template-columns:1fr!important}
+body .content .finance-v2 .f-toolbar{margin-bottom:5px}
+body .content .finance-v2 .f-toolbar h2{font-size:17px}
+body .content .finance-v2 .f-metric{padding:14px!important}
+body .content .finance-v2 .f-grid .section{padding:14px!important}
+body .content .studio-pay .employee-payout-card{margin:0;padding:13px!important}
+body .content .studio-pay .employee-payout-head{display:none}
+body .studio-tabs .active{box-shadow:inset 0 -2px #ff6633}
+body .krug-topbar .krug-page-title h1{font-size:24px!important}
+body .krug-sidebar .krug-nav [data-tg-open]{padding-left:12px!important;font-weight:600}
+body .content .krug-settings-panel-head h2,body .content .section-head h2{font-size:18px}
+#bookingModalForm .studio-when{font-size:14px;color:#ffad8b;margin-right:auto}
+#bookingModalForm .modal-actions{flex-wrap:wrap}
+body .studio-tabs .app-mgmt-nav-button{padding:8px 13px!important}
+@media(max-width:940px){
+ body .app-shell .content{padding:10px 12px 78px!important}
+ body .app-shell .krug-topbar{margin-bottom:8px!important;padding-bottom:8px!important}
+ body .calendar-page .calendar-toolbar .actions button[data-action]{padding-inline:10px!important}
+ body .calendar-page .calendar-toolbar .actions{gap:4px!important}
+ body .studio-tabs{margin-bottom:6px}
+ body .studio-tabs button.active{scroll-margin:20px}
+ body .app-shell .krug-more-menu button{min-height:44px}
+ body .calendar-toolbar .calendar-view-switch{order:-2}
+ body .calendar-workspace .krug-booking-inspector{position:static!important}
+ body #bookingModalForm .studio-when{width:100%;text-align:center}
+}
+body .content .finance-v2 .f-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px}
+body .content .finance-v2 .f-date-range{display:flex!important;flex-wrap:wrap;gap:8px;align-items:end}
+body .content .finance-v2 .f-period{min-width:0!important;flex:1 1 124px}
+body .finance-v2 .f-date-range button{width:auto!important}
+body .content .finance-v2 .f-toolbar h2{margin-bottom:8px}
+body .content .finance-v2 .f-grid p{margin:6px 0}
+body .content .finance-v2 .f-grid h2{font-size:17px}
+body .content .finance-v2 .f-grid{margin:0}
+body .finance-v2 .f-grid .f-amount{font-size:24px}
+body .content .finance-v2{gap:10px}
+body .content .finance-v2 .studio-fold{margin-bottom:6px}
+body .content .finance-v2>.muted{margin:0}
+body .content .finance-v2 .f-date-range input{min-width:0}
+body .krug-sidebar .krug-nav{display:flex!important;flex-direction:column}
+body .krug-sidebar .krug-nav button{text-align:left}
+body .content .studio-tabs button:focus-visible,body summary:focus-visible{outline:2px solid #ff946a}
+@media(max-width:600px){
+ body .app-shell .content .calendar-page .calendar-grid{height:max(300px,calc(100dvh - 452px))!important}
+ body .finance-v2 .f-date-range{width:100%}
+ body .finance-v2 .f-date-range>*{flex:1 1 44%!important}
+}
+@media(min-width:1051px){
+ body .finance-v2 .f-date-range{flex-wrap:nowrap!important}
+ body .content .finance-v2 .f-kpis{margin-block:4px}
+ body .content .finance-v2 .f-grid .section{padding:10px 14px!important}
+}
