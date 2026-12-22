@@ -9,92 +9,68 @@ function studioManagementToken(){
   return session && currentUser()?.role==='owner'?'crm:'+session:'';
 }
 
-const setupTimers=(()=>{
-  let policy,loading=false,refresh=0;
-  async function rpc(action,options={}){
-    const session=window.KrugCrmAuth?.sessionToken();
-    if(!session)throw new Error('Войдите в CRM.');
-    const response=await fetch('/api/crm-state',{method:'POST',
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+session},
-      body:JSON.stringify({action,...options})});
-    const result=await response.json();
-    if(!response.ok||!result.ok)throw new Error(result.message||'Не удалось обновить настройки');
-    return result.data;
-  }
-  function warning(){
-    if(!currentUser()||!policy)return;
-    const now=Date.now();
-    const messages=[];
-    for(const b of accessibleBookings()){
-      if(!['заявка','подтверждено','в процессе'].includes(b.status))continue;
-      const start=studioTimestamp(b.date,b.time);
-      const running=b.status==='в процессе';
-      if(!running&&(!policy.enabled||start<Date.parse(policy.since)||b.paymentCreated||b.paymentId))continue;
-      const due=start+60000*(running?bookingDurationMinutes(b):b.status==='заявка'?0:policy.grace);
-      if(!Number.isFinite(due))continue;
-      if(running?(now<due||now>due+3600000):(due-now>300000||now>=due))continue;
-      const note=running?'Время вышло. Проверьте оплату и завершите сессию':
-        'Через '+Math.ceil((due-now)/60000)+' мин '+(b.status==='заявка'?'заявка отменится':'будет отмечена неявка');
-      messages.push(b.time+' · '+b.client+' — '+note);
-    }
-    const banner=document.querySelector('[data-clock-notice]');
-    if(banner){banner.hidden=!messages.length;banner.textContent=messages.join('  /  ')}
-  }
-  function controls(){
-    const root=document.querySelector('[data-clock-controls]');
-    if(!root || !policy || root.querySelector("form"))return;
-    root.innerHTML='<summary>Автоматическая отмена и неявки</summary><form class="section"><label><input type="checkbox" name="enabled"> Включить автоматический контроль</label><p>Заявка отменяется в начале сессии. Для подтверждённой записи действует время ожидания. Начатые сессии завершаются вручную.</p><label>Ожидание, мин <input type="number" min="0" max="120" required name="grace"></label><button class="btn">Сохранить</button> <output></output></form>';
-    const f=root.querySelector('form');
-    f.elements.grace.value=policy.grace;f.elements.enabled.checked=policy.enabled;
-    f.onsubmit=async e=>{
-      e.preventDefault();e.stopPropagation();
-      const button=f.querySelector('button'),out=f.querySelector('output');
-      button.disabled=true;
-      try{
-        policy=await rpc('clockSave',{enabled:f.elements.enabled.checked,grace:f.elements.grace.valueAsNumber});
-        out.textContent='Сохранено';warning();
-      }catch(error){out.textContent=error.message}finally{button.disabled=false}
-    };
-  }
-  function setup(){
-    if(!currentUser())return;
-    const title=document.querySelector('.krug-topbar');
-    if(title&&!document.querySelector('[data-clock-notice]'))title.insertAdjacentHTML('afterend','<div role="status" hidden data-clock-notice></div>');
-    const general=document.querySelector('[data-settings-general=bookings]')||document.querySelector('[data-settings-general]');
-    if(window.KrugCrmAuth?.sessionToken()&&isOwner()&&general&&!document.querySelector('[data-clock-controls]')){
-      const target=general.closest('details')||general;
-      target.insertAdjacentHTML('afterend','<details class="studio-fold" data-clock-controls><summary>Автоматическая отмена и неявки</summary>Загрузка правил…</details>');
-    }
-    const b=state.bookings.find(item=>item.id===selectedBookingId);
-    const pane=document.querySelector('.krug-booking-inspector');
-    if(pane && b?.autoReason && b.status==='отменено' && canChangeBookingStatus(b) &&
-      (!b.miniAppBookingId||isOwner()) && studioTimestamp(b.date,b.time)+bookingDurationMinutes(b)*60000>Date.now() && !pane.querySelector('[data-reopen]')){
-      const btn=document.createElement('button');
-      btn.type='button';btn.className='btn';btn.dataset.reopen='';btn.textContent='Клиент пришёл · Начать';
-      btn.onclick=async()=>{
-        if(studioConflictsForBooking({...b,status:'в процессе'},b.id).length)return alert('Это время уже занято.');
-        if(!confirm('Начать эту сессию сейчас? Освобождённые бонусы останутся у клиента.'))return;
-        btn.disabled=true;
-        try{
-          if(b.miniAppBookingId){
-            await rpc('restoreSession',{id:b.miniAppBookingId});
-            document.dispatchEvent(new CustomEvent('krug:miniapp-refresh'));
-          }else{
-            delete b.autoReason;updateBookingStatus(b.id,'в процессе');saveState();render();
-          }
-        }catch(error){alert(error.message)}finally{btn.disabled=false}
-      };
-      pane.querySelector('header')?.after(btn);
-    }
-    controls();warning();
-    if(!loading && Date.now()>refresh && window.KrugCrmAuth?.sessionToken()){
-      loading=true;refresh=Date.now()+60000;
-      rpc('clockGet').then(data=>{policy=data;controls();warning()}).catch(()=>{
-        const root=document.querySelector('[data-clock-controls]');
-        if(root)root.textContent='Правила недоступны. Проверьте подключение.';
-      }).finally(()=>{loading=false});
-    }
-  }
-  setInterval(setup,30000);
-  return setup;
-})();
+function sessionPhase(b,now=Date.now()){
+ if(!b||['завершено','отменено'].includes(b.status))return 'closed';
+ const start=studioTimestamp(b.date,b.time);
+ return now<start?'before':now<start+bookingDurationMinutes(b)*60000?'running':'due';
+}
+function setupTimers(){
+ if(!currentUser())return;
+ const b=state.bookings.find(x=>x.id===selectedBookingId);
+ const panel=document.querySelector('.krug-booking-primary');
+ if(panel&&b&&!b.miniAppBookingId&&canChangeBookingStatus(b)){
+ const phase=sessionPhase(b);
+ if(phase==='before')panel.querySelector('[data-status="в процессе"]')?.remove();
+ if(['running','due'].includes(phase)){
+ panel.querySelectorAll('[data-side-status-booking]').forEach(x=>x.remove());
+ if(!panel.querySelector('[data-settle]'))panel.insertAdjacentHTML('afterbegin','<button class="btn" data-settle>Расчёт</button><button class="btn secondary" data-absent>Не пришёл</button>');
+ panel.querySelector('[data-settle]').textContent=phase==='due'?'Завершить сессию':'Завершить раньше';
+ panel.querySelector('[data-settle]').onclick=()=>openSessionReview(b);
+ panel.querySelector('[data-absent]').onclick=()=>markAbsent(b);
+ }}
+ const top=document.querySelector('.krug-topbar');
+ if(!top)return;
+ let banner=document.querySelector('[data-clock-notice]');
+ if(!banner){banner=document.createElement('div');banner.dataset.clockNotice='';top.after(banner);}
+ const due=accessibleBookings().filter(x=>!x.miniAppBookingId&&sessionPhase(x)==='due'&&canChangeBookingStatus(x));
+ banner.hidden=!due.length;banner.replaceChildren();
+ for(const x of due){
+ const btn=document.createElement('button');btn.className='btn secondary';btn.textContent=x.client+' · '+formatDate(x.date)+' '+x.time+' · Завершить сессию';btn.onclick=()=>openSessionReview(x);banner.append(btn);
+ }
+}
+function markAbsent(b){
+ if(!canChangeBookingStatus(b)||!confirm('Отметить неявку и освободить время?'))return;
+ updateBookingStatus(b.id,'отменено');b.autoReason='no_show';saveState();render();
+}
+function openSessionReview(b){
+ if(!canChangeBookingStatus(b)||!['running','due'].includes(sessionPhase(b)))return;
+ editingBookingId=b.id;bookingModalOpen=true;render();
+ const f=document.querySelector('#bookingModalForm');if(!f)return;
+ const e=f.elements,minutes=bookingDurationMinutes(b);
+ f.closest('section').querySelector('h2').textContent='Расчёт сессии';
+ f.querySelector('.modal-actions').insertAdjacentHTML('beforebegin','<div class="field full"><label>Результат сессии<select name="outcome"><option value="done">Завершена по плану</option><option value="early">Закончил раньше</option><option value="long">Продлил</option><option value="absent">Не пришёл</option></select></label><div class="actions">'+(isManagerRole()?'<button type="button" class="btn secondary" data-session-sale>+ Продажа</button><button type="button" class="btn secondary" data-session-tip>Чаевые</button>':'')+'</div></div>');
+ e.status.closest('.field').hidden=true;e.status.value='завершено';
+ const submit=f.querySelector('[type=submit]');
+ e.outcome.closest('label').insertAdjacentHTML('afterend','<details class="session-exact"><summary>Указать точные минуты и сумму</summary><label>Всего минут<input type="number" min="15" max="1440" name="actualMinutes"></label><label>Согласованная стоимость, ₽<input type="number" min="0" step="0.01" name="actualPrice"></label></details>');
+ f.querySelector('.session-exact').ontoggle=ev=>{if(!ev.target.open){e.actualMinutes.value='';e.actualPrice.value='';}};
+ function adjust(){
+ const mode=e.outcome.value;
+ e.status.value=mode==='absent'?'отменено':'завершено';
+ submit.textContent=mode==='absent'?'Отметить неявку':'Завершить и сохранить';
+ if(mode==='early'||mode==='long')e.duration.focus();
+ }
+ if(sessionPhase(b)==='running')e.outcome.value='early';
+ adjust();e.outcome.onchange=adjust;
+ f.querySelector('[data-session-tip]')?.addEventListener('click',()=>{f.querySelector('.booking-tip-fields').open=true;e.bookingTipAmount.focus();});
+ f.querySelector('[data-session-sale]')?.addEventListener('click',()=>window.openSessionSale(b));
+ f.addEventListener('submit',event=>{
+ const mode=e.outcome.value,n=Number(e.actualMinutes.value)||bookingDurationMinutes({duration:e.duration.value});
+ if(mode==='absent'){event.preventDefault();event.stopImmediatePropagation();bookingModalOpen=false;editingBookingId=null;markAbsent(b);render();return;}
+ if(Boolean(e.actualMinutes.value)!==Boolean(e.actualPrice.value)){event.preventDefault();event.stopImmediatePropagation();alert('Укажите и минуты, и сумму.');return;}
+ if((mode==='early'&&n>=minutes)||(mode==='long'&&n<=minutes)||(mode==='done'&&n!==minutes)){
+ event.preventDefault();event.stopImmediatePropagation();alert('Выберите длительность, соответствующую результату сессии.');return;}
+ if(mode==='long'&&studioConflictsForBooking({...b,duration:n+' мин'},b.id).length){event.preventDefault();event.stopImmediatePropagation();alert('Продление пересекается с другой бронью.');return;}
+ if(mode==='long'&&studioTimestamp(b.date,b.time)+n*60000>Date.now())e.status.value='в процессе';
+ },true);
+}
+setInterval(()=>{if(currentUser()&&!document.querySelector('dialog[open],#bookingModalForm'))setupTimers();},15000);

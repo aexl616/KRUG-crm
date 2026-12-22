@@ -7,6 +7,33 @@
   const cents = n => Number.isFinite(Number(n)) ? Math.round(Number(n) * 100) : 0;
   const amount = n => cents(n) / 100;
   const sum = (rows, pick = x => x.amount) => rows.reduce((total,row) => total + cents(pick(row)),0) / 100;
+  // Keep the full order and allocation snapshot even after cancellation. Cash is zero exactly once.
+  function remoteSaleFinance(order, previous, distribution) {
+    const total=amount(order.orderAmount ?? order.amount);
+    const cancelled=order.saleStatus==='cancelled';
+    const prior=previous?.saleDistributionSnapshot||previous?.distributionSnapshot;
+    const full=prior&&Number(prior.amount)===total?prior:Settings.distributionSnapshot(total,prior?.categoryId||'online',distribution);
+    const zero={...full,amount:0,allocations:(full.allocations||[]).map(a=>({...a,amount:0}))};
+    return {...order,orderAmount:total,amount:cancelled?0:total,salePaid:!cancelled,saleDistributionSnapshot:full,distributionSnapshot:cancelled?zero:full};
+  }
+  function classifyClient(client,bookings,today){
+    const keys=new Set([client.id,client.miniAppClientId?'miniapp-client-'+client.miniAppClientId:null].filter(Boolean));
+    const visits=(bookings||[]).filter(b=>b.status==='завершено'&&keys.has(b.clientId)&&validDate(b.date)&&b.date<=today);
+    const age=d=>Math.round((Date.parse(today+'T00:00:00Z')-Date.parse(d+'T00:00:00Z'))/86400000);
+    const recent=visits.filter(b=>age(b.date)<90),days90=new Set(recent.map(b=>b.date)).size,days60=new Set(recent.filter(b=>age(b.date)<60).map(b=>b.date)).size;
+    const avg=recent.length?sum(recent)/recent.length:0,last=visits.map(b=>b.date).sort().at(-1),inactive=last?age(last):null;
+    let status='Новый';
+    if(inactive!==null){
+      if(inactive>=180)status='Архив';else if(inactive>=60)status='Спящий';
+      else if(visits.length>=5&&days60>=3&&avg>=3000)status='VIP';
+      else if(days90>=3)status='Постоянный';else if(visits.length>=2)status='Активный';
+    }
+    return {status,completed:visits.length,days90,days60,averageCheck:amount(avg),daysSinceLast:inactive,lastVisit:last||''};
+  }
+  function bookingTipPayment(b,previous,distribution){
+    const t=b.bookingTip,total=amount(t.amount),pct=Number(t.employeePercent),employee=amount(total*pct/100),studio=amount(total-employee);
+    return {...previous,id:previous?.id||'booking-tip-'+b.id,tipBookingId:b.id,bookingId:'',date:b.date,clientId:b.clientId||'',client:b.client||b.clientName||'',service:'Чаевые',amount:total,method:'По записи',employeeId:b.employeeId||'',employee:b.employee||b.employeeName||'',saleKind:'tip',saleStatus:'done',salePaid:true,tipPercent:pct,tipEmployee:employee,tipStudio:studio,distributionSnapshot:t.distributionSnapshot||Settings.distributionSnapshot(studio,'extra',distribution)};
+  }
   const key = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const dateValue = d => String(d || '').slice(0,10);
   function validDate(d) { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const value = new Date(d+'T12:00:00'); return Number.isFinite(+value) && key(value) === d; }
@@ -62,7 +89,7 @@
     const received = b => sum(linked(b).filter(p=>until(p.date)));
     const unpaid = b => Math.max(0,amount(amount(b.amount)-received(b)));
     const employees=employeeRows(data,end,end===today);
-    const saleRevenue=p=>p.salePaid===false?0:p.saleKind==='tip'?Number(p.tipStudio||0):p.saleKind==='remote'?Number(p.amount||0):0;
+    const saleRevenue=p=>p.salePaid===false||p.saleStatus==='cancelled'?0:p.saleKind==='tip'?Number(p.tipStudio||0):p.saleKind==='remote'?Number(p.amount||0):0;
     const revenue=sum(completed)+sum(actualPayments,saleRevenue),cashIn=sum(actualPayments),expenseTotal=sum(actualExpenses),payoutsPaid=sum(actualPayouts);
     const netCash=amount(cashIn-expenseTotal-payoutsPaid);
     const cashBalanceAsOf=amount(sum(payments.filter(p=>until(p.date)))-sum(expenses.filter(e=>until(e.date)))-sum(payouts.filter(p=>paid(p)&&until(payoutDate(p)))));
@@ -144,6 +171,6 @@
     const previous=build(prev,count);
     return {days,total,count,previous,delta:amount(days[count-1].net-previous[count-1].net)};
   }
-  const api={monthFlow,categories,periods,periodRange,validDate,migrate,stats,employeeRows,amount,key,sum};
+  const api={classifyClient,bookingTipPayment,remoteSaleFinance,monthFlow,categories,periods,periodRange,validDate,migrate,stats,employeeRows,amount,key,sum};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.KrugFinance=api;
 })(globalThis);
