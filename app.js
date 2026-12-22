@@ -290,6 +290,13 @@ function normalizeState(nextState) {
     else migrated.serviceItems.push({id:'svc-work-hour',...entry});
     migrated.workHourCatalogV1=true;
   }
+  for (const item of migrated.serviceItems) {
+    if (item.id==='hourly-recording-mix' || item.hourlyReplacedBy==='hourly-recording-mix' ||
+        /^запись\s*\+\s*сведение(?:\s+\d+\s+час(?:а|ов)?)?$/i.test(item.name.trim())) {
+      item.archived=true;
+      item.active=false;
+    }
+  }
   migrated.services=migrated.serviceItems.filter(item=>!item.archived&&!item.hourlyReplacedBy).map(item=>item.name);
   // Existing booking snapshots take precedence over catalog defaults on every load.
   migrated.bookings = migrated.bookings.map((booking, index) => {
