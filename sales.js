@@ -64,9 +64,12 @@ function syncBookingTipPayments(){
  }
 }
 const saleSave=saveState;saveState=function(...args){syncBookingTipPayments();return saleSave.apply(this,args);};
-const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=serviceById(data.serviceId)||serviceByName(data.service),old=state.bookings.find(b=>b.id===data.id);if(remote(s)&&old?.serviceId!==s.id)throw Error('Дистанционные услуги оформляются через «Продажа», не через расписание.');const result=buildBooking(data);
- if(old&&data.outcome&&data.actualMinutes&&data.actualPrice){
- result.duration=Number(data.actualMinutes)+' мин';result.amount=round(data.actualPrice);result.pricingSource='actual';result.pricingType='manual';result.appliedTierHours=null;
+const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=serviceById(data.serviceId)||serviceByName(data.service),old=state.bookings.find(b=>b.id===data.id);if(remote(s)&&old?.serviceId!==s.id)throw Error('Дистанционные услуги оформляются через «Продажа», не через расписание.');
+ const minimum=old&&data.outcome&&data.outcome!=='absent'?KrugHourly.minimumHourlySettlement(s,data.actualMinutes,old,bookingDurationMinutes(old)/60):null;
+ const result=buildBooking(minimum?{...data,duration:minimum.duration}:data);
+ if(minimum){Object.assign(result,minimum);}
+ else if(old&&data.outcome&&data.actualMinutes&&data.actualPrice){
+ result.duration=Number(data.actualMinutes)+' мин';result.amount=round(data.actualPrice);result.pricingSource='actual';result.pricingType='manual';result.appliedTierHours=null;delete result.actualDurationMinutes;delete result.billableMinutes;
  }
  if(data.outcome)result.sessionOutcome=data.outcome;
  if(allowed()&&data.bookingTipAmount!==undefined){

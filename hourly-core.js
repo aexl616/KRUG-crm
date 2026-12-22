@@ -31,6 +31,15 @@
     if(!tier||!Number.isFinite(tier.totalPrice)||tier.totalPrice<0)throw Error('Тариф для этой длительности не задан');
     return {durationHours:hours,totalPrice:tier.totalPrice,effectiveHourlyRate:money(tier.totalPrice/hours),appliedTier:{...tier},source:tier.source};
   }
+  // Actual minutes and billable time are distinct. Never prorate a session below one hour.
+  function minimumHourlySettlement(service,actualMinutes,existing,originalHours) {
+    const minutes=Number(actualMinutes);
+    if(service?.pricingType!=='hourly'||!Number.isInteger(minutes)||minutes<1||minutes>=60)return null;
+    const oneHour=calculateHourlyServicePrice(service,1);
+    const saved=existing?.serviceId===service.id&&originalHours===1&&existing.amount!=null&&Number.isFinite(Number(existing.amount))&&Number(existing.amount)>=0;
+    const amount=saved?money(existing.amount):oneHour.totalPrice;
+    return {duration:'1 час',actualDurationMinutes:minutes,billableMinutes:60,amount,pricingType:'hourly',appliedTierHours:1,effectiveHourlyRate:amount,pricingSource:saved?(existing.pricingSource||'saved'):'minimum-hour'};
+  }
   function migrateCatalog(data) {
     let items=(data.serviceItems||[]).map(s=>({...s}));
     for(const family of families) {
@@ -54,6 +63,6 @@
     }
     return {...data,serviceItems:items};
   }
-  const api={families,deriveTiers,calculateHourlyServicePrice,migrateCatalog};
+  const api={families,deriveTiers,calculateHourlyServicePrice,minimumHourlySettlement,migrateCatalog};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.KrugHourly=api;
 })(globalThis);

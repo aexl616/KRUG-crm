@@ -51,21 +51,42 @@ function openSessionReview(b){
  f.querySelector('.modal-actions').insertAdjacentHTML('beforebegin','<div class="field full"><label>Результат сессии<select name="outcome"><option value="done">Завершена по плану</option><option value="early">Закончил раньше</option><option value="long">Продлил</option><option value="absent">Не пришёл</option></select></label><div class="actions">'+(isManagerRole()?'<button type="button" class="btn secondary" data-session-sale>+ Продажа</button><button type="button" class="btn secondary" data-session-tip>Чаевые</button>':'')+'</div></div>');
  e.status.closest('.field').hidden=true;e.status.value='завершено';
  const submit=f.querySelector('[type=submit]');
- e.outcome.closest('label').insertAdjacentHTML('afterend','<details class="session-exact"><summary>Указать точные минуты и сумму</summary><label>Всего минут<input type="number" min="15" max="1440" name="actualMinutes"></label><label>Согласованная стоимость, ₽<input type="number" min="0" step="0.01" name="actualPrice"></label></details>');
- f.querySelector('.session-exact').ontoggle=ev=>{if(!ev.target.open){e.actualMinutes.value='';e.actualPrice.value='';}};
+ e.outcome.closest('label').insertAdjacentHTML('afterend','<details class="session-exact"><summary>Указать точные минуты и сумму</summary><label>Всего минут<input type="number" min="1" max="1440" step="1" name="actualMinutes"></label><label>Согласованная стоимость, ₽<input type="number" min="0" step="0.01" name="actualPrice"></label><p class="muted" data-minimum-hour hidden></p></details>');
+ const exact=f.querySelector('.session-exact'), notice=f.querySelector('[data-minimum-hour]');
+ function minimumQuote(){
+ const quote=KrugHourly.minimumHourlySettlement(serviceById(e.serviceId.value),e.actualMinutes.value,b,minutes/60);
+ return quote;
+ }
+ function syncMinimum(){
+ let quote=null;try{quote=minimumQuote();}catch(err){notice.hidden=false;notice.textContent=err.message;return;}
+ const wasLocked=e.actualPrice.readOnly;
+ e.actualPrice.readOnly=!!quote;
+ notice.hidden=!quote;
+ if(quote){e.actualPrice.value=quote.amount;notice.textContent='Минимум 1 оплачиваемый час · '+money(quote.amount);}
+ else if(wasLocked)e.actualPrice.value='';
+ }
+ e.actualMinutes.addEventListener('input',syncMinimum);
+ e.serviceId.addEventListener('change',syncMinimum);
+ exact.ontoggle=ev=>{if(!ev.target.open){e.actualMinutes.value='';e.actualPrice.value='';syncMinimum();}};
  function adjust(){
  const mode=e.outcome.value;
  e.status.value=mode==='absent'?'отменено':'завершено';
  submit.textContent=mode==='absent'?'Отметить неявку':'Завершить и сохранить';
- if(mode==='early'||mode==='long')e.duration.focus();
+ if(mode==='early'&&minutes<=60){exact.open=true;e.actualMinutes.focus();}
+ else if(mode==='early'||mode==='long')e.duration.focus();
  }
- if(sessionPhase(b)==='running')e.outcome.value='early';
+ if(sessionPhase(b)==='running'){
+ e.outcome.value='early';
+ const elapsed=Math.max(1,Math.floor((Date.now()-studioTimestamp(b.date,b.time))/60000));
+ if(elapsed<60&&elapsed<minutes){exact.open=true;e.actualMinutes.value=elapsed;syncMinimum();}
+ }
  adjust();e.outcome.onchange=adjust;
  f.querySelector('[data-session-tip]')?.addEventListener('click',()=>{f.querySelector('.booking-tip-fields').open=true;e.bookingTipAmount.focus();});
  f.querySelector('[data-session-sale]')?.addEventListener('click',()=>window.openSessionSale(b));
  f.addEventListener('submit',event=>{
  const mode=e.outcome.value,n=Number(e.actualMinutes.value)||bookingDurationMinutes({duration:e.duration.value});
  if(mode==='absent'){event.preventDefault();event.stopImmediatePropagation();bookingModalOpen=false;editingBookingId=null;markAbsent(b);render();return;}
+ try{syncMinimum();if(e.actualMinutes.value&&minimumQuote())e.actualPrice.value=minimumQuote().amount;}catch(err){event.preventDefault();event.stopImmediatePropagation();alert(err.message);return;}
  if(Boolean(e.actualMinutes.value)!==Boolean(e.actualPrice.value)){event.preventDefault();event.stopImmediatePropagation();alert('Укажите и минуты, и сумму.');return;}
  if((mode==='early'&&n>=minutes)||(mode==='long'&&n<=minutes)||(mode==='done'&&n!==minutes)){
  event.preventDefault();event.stopImmediatePropagation();alert('Выберите длительность, соответствующую результату сессии.');return;}
