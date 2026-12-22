@@ -70,6 +70,7 @@ renderFinance=function renderFinanceDashboard() {
   ${financeFeedback?`<p class="f-feedback" role="status">${esc(financeFeedback)}</p>`:''}
   ${financeTab==='money'?`
   <p class="muted">${esc(s.period.label)} · по ${esc(s.asOf)}. Только внесённые операции, не баланс банковского счёта.</p>
+  ${renderMonthFlow(s)}
   <div class="f-kpis f-primary">${financeMetric('Получено от клиентов',s.cashIn,'Оплаты, внесённые за выбранный период')}${financeMetric('Потрачено всего',KrugFinance.amount(s.expenses+s.payoutsPaid),'Расходы студии + выданные выплаты команде')}${financeMetric('Осталось от поступлений',s.netCash,'Получено минус потрачено за этот период')}</div>
   <section class="card section"><h2>Что хотите сделать?</h2><div class="f-actions"><button class="btn secondary" data-view="payments">Проверить оплаты клиентов →</button><button class="btn secondary" data-view="expenses">Записать расход →</button><button class="btn secondary" data-view="payouts">Выплатить команде →</button></div><p class="muted">Запись расхода или выплаты фиксирует учёт, но не переводит деньги.</p></section>
   <div class="f-grid"><section class="card section"><h2>Сколько ещё выдать команде</h2><strong class="f-amount">${money(s.employeeOutstanding)}</strong><p class="muted">Накопленный долг по ${esc(s.asOf)}, включая запланированные выплаты. Это не дополнительный расход, пока деньги не выданы.</p><button class="btn secondary" data-view="payouts">Посмотреть сотрудников</button></section>

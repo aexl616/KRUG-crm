@@ -108,6 +108,38 @@
     const serviceRevenue=rank(completed,b=>b.serviceName || b.service || 'Без услуги'),clientRevenue=rank(completed,b=>b.clientName || b.client || 'Без клиента');
     return {period:range,asOf:end,revenue,cashIn,unpaidRevenue:sum(completed,unpaid),receivedForCompleted:sum(completed,b=>Math.min(amount(b.amount),received(b))),expenses:expenseTotal,payoutsPaid,employeeEarned:sum(bookings.filter(b=>inside(b.date)),b=>earning(data,b)),employeeOutstanding,plannedPayouts,netCash,openingCash:amount(cashBalanceAsOf-netCash),cashBalanceAsOf,obligationsReserve,freeCashAfterObligations,averageCheck:completed.length?amount(revenue/completed.length):0,completedBookings:completed.length,employees,forecastRevenue,forecastExpenses,forecastPayouts,forecastFreeCash,forecastMonth:month,forecastReceivables:currentUnpaid,forecastFutureCash:futureCash,projectedExpenses,plan:{revenueTarget:target,revenueActual:monthActualRevenue,revenuePercent:target?Math.round(monthActualRevenue/target*100):null,revenueRemaining:Math.max(0,amount(target-monthActualRevenue)),expenseLimit:limit,expenseActual:monthActualExpenses,expenseRemaining:limit?amount(limit-monthActualExpenses):null},expenseCategories:rank(actualExpenses,e=>e.category || 'Прочее'),largestExpense:[...actualExpenses].sort((a,b)=>b.amount-a.amount)[0] || null,serviceRevenue,employeeRevenue:rank(completed,b=>(data.users || []).find(u=>u.id===employeeId(data,b))?.name || 'Без сотрудника'),topService:serviceRevenue[0] || null,topClient:clientRevenue[0] || null,warnings,health};
   }
-  const api={categories,periods,periodRange,validDate,migrate,stats,employeeRows,amount,key,sum};
+  // The same date fields and paid-status rules as the cash KPIs.
+  function monthFlow(data,range,asOf) {
+    const start=new Date(range.start+'T12:00:00');
+    if(range.start.slice(-2)!=='01'||range.end!==periodRange('month',start).end||asOf<range.start)return null;
+    const prev=periodRange('lastMonth',start);
+    const build=(period,limit)=>{
+      const days=Array.from({length:limit},(_,i)=>({day:i+1,income:0,expense:0,payout:0}));
+      const add=(rows,field,date)=>{
+        for(const row of rows||[]){
+          const d=dateValue(date(row));
+          if(d<period.start||d>period.end||!validDate(d))continue;
+          const item=days[Number(d.slice(-2))-1];
+          if(item)item[field]=amount(item[field]+amount(row.amount));
+        }
+      };
+      add(data.payments,'income',x=>x.date);
+      add(data.expenses,'expense',x=>x.date);
+      add((data.payouts||[]).filter(paid),'payout',payoutDate);
+      let received=0,spent=0;
+      for(const row of days){
+        row.received=received=amount(received+row.income);
+        row.spent=spent=amount(spent+row.expense+row.payout);
+        row.net=amount(received-spent);
+      }
+      return days;
+    };
+    const total=Number(range.end.slice(-2));
+    const days=build(range,Number(asOf.slice(-2)));
+    const count=Math.min(days.length,Number(prev.end.slice(-2)));
+    const previous=build(prev,count);
+    return {days,total,count,previous,delta:amount(days[count-1].net-previous[count-1].net)};
+  }
+  const api={monthFlow,categories,periods,periodRange,validDate,migrate,stats,employeeRows,amount,key,sum};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.KrugFinance=api;
 })(globalThis);
