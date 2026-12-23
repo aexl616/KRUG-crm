@@ -9,7 +9,7 @@ for(const scenario of ['remote','certificate','conflict','invalid','wrongClient'
  const state={bookings:[session],payments:[]};
  let submit,saves=0,closed=false;
  const form={elements:{outcome:{value:'done'}},addEventListener(_,fn){submit=fn},requestSubmit(){submit({target:this,preventDefault(){}})}};
- const ctx={session,payment,state,editingBookingId:'b',document:{querySelector:()=>form},FormData:class extends Map{constructor(){super([['id','b']])}},
+ const ctx={applyCertificate:undefined,session,payment,state,editingBookingId:'b',document:{querySelector:()=>form},FormData:class extends Map{constructor(){super([['id','b']])}},
  bookingFromForm(){if(scenario==='invalid')throw Error('invalid');return {...session,status:'завершено'}},
  canEditBooking:()=>true,isManagerRole:()=>true,canChangeBookingStatus:()=>true,studioConflictsForBooking:()=>scenario==='conflict'?[1]:[],
  confirm:()=>false,alert(){},upsertClientFromBooking(){},currentRole:()=>'owner',paymentFromBooking:b=>({id:'base',bookingId:b.id}),

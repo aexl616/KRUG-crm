@@ -2422,7 +2422,12 @@ function hasValidEventTime(event) {
 }
 
 function bookingsOverlap(a, b) {
-  if (!a || !b || a.date !== b.date || !hasValidEventTime(a) || !hasValidEventTime(b)) return false;
+  if (!a || !b || !hasValidEventTime(a) || !hasValidEventTime(b)) return false;
+  if (a.date !== b.date) {
+    if (!a.certificateId && !b.certificateId) return false;
+    const startA=studioTimestamp(a.date,a.time), startB=studioTimestamp(b.date,b.time);
+    return startA < startB + bookingDurationMinutes(b)*60000 && startB < startA + bookingDurationMinutes(a)*60000;
+  }
   return bookingStartMinutes(a) < bookingEndMinutes(b) && bookingStartMinutes(b) < bookingEndMinutes(a);
 }
 
@@ -2554,6 +2559,13 @@ function renderCalendarSlot(day,hour,today) {
   const start=hour*60,end=start+generalSettings().calendarSlotMinutes;
   const bookings=calendarBookings().filter(b=>(!b.autoReason||b.status!=="отменено"||calendarStatusFilter||selectedBookingId===b.id)&&b.date===day&&bookingStartMinutes(b)>=start&&bookingStartMinutes(b)<end);
   const blocks=state.studioBlocks.filter(b=>b.date===day&&isActiveStudioBlock(b)&&bookingStartMinutes(b)>=start&&bookingStartMinutes(b)<end);
+  if(start===0){
+    for(const block of state.studioBlocks){
+      if(!block.certificateId||!isActiveStudioBlock(block)||block.date>=day||bookingEndMinutes(block)<=1440)continue;
+      if(studioTimestamp(day,'00:00')-studioTimestamp(block.date,'00:00')<26*3600000)
+        blocks.push({...block,date:day,time:'00:00',duration:(bookingEndMinutes(block)-1440)+' мин'});
+    }
+  }
   return `<button class="calendar-slot ${isWorkingDay(day)?'':'nonworking'} ${day===today?'today':''}" data-calendar-slot="${day}|${formatMinutes(start)}" title="${isWorkingDay(day)?'Создать запись':'Нерабочий день'}">${bookings.map(renderCalendarBooking).join('')}${blocks.map(renderCalendarStudioBlock).join('')}</button>`;
 }
 function currentHourLine(hour) {const p=KrugSettings.zonedParts(new Date(),generalSettings().timezone);return Number(p.hour)===hour?Math.max(4,Math.min(96,Number(p.minute)/60*100)):0;}
@@ -2584,11 +2596,11 @@ function renderCalendarStudioBlock(block) {
   return `
     <article class="calendar-booking studio-block-card ${geometry.sizeClass} ${selectedStudioBlockId === block.id ? "selected" : ""} ${conflicts.length ? "has-conflict studio-conflict" : ""}" data-calendar-studio-block="${block.id}" style="--booking-top:${geometry.top}px;--booking-height:${geometry.height}px">
       <strong><i>■</i>${eventTimeRange(block)}</strong>
-      <span>${block.type} · ${block.duration || "1 час"}</span>
+      <span>${block.certificateId?"Сертификат":block.type} · ${block.duration || "1 час"}</span>
       <span class="calendar-booking-employee"><b></b>${block.title || "Студия недоступна"}</span>
       ${block.comment ? `<span class="calendar-booking-meta">${block.comment}</span>` : ""}
       <div class="calendar-booking-badges">
-        <em class="calendar-status-badge">Технический блок</em>
+        <em class="calendar-status-badge">${block.certificateId?"Сертификат":"Технический блок"}</em>
         ${conflicts.length ? '<em class="calendar-conflict-badge">Конфликт студии</em>' : ""}
       </div>
     </article>
@@ -2643,6 +2655,12 @@ function renderBookingDetailsPanel() {
 }
 
 function renderStudioBlockDetailsPanel(block) {
+  if(block.certificateId){
+    const sale=isManagerRole()&&state.payments.find(p=>p.id===block.certificateId);
+    return `<aside class="card section booking-details"><h2>${escapeSettingsText(block.title)}</h2>
+      <p>${formatDate(block.date)} · ${eventTimeRange(block)}</p>
+      ${sale?`<p>${escapeSettingsText(sale.client||'Клиент пока не указан')}</p><button class="btn" type="button" data-krug-sale-edit="${escapeSettingsText(sale.id)}">Открыть сертификат</button>`:''}</aside>`;
+  }
   const conflicts = studioConflictsForBlock(block);
   return `
     <aside class="card section booking-details studio-block-details">
@@ -4492,6 +4510,7 @@ function bindViewEvents() {
     const data = Object.fromEntries(new FormData(event.target));
     const block = studioBlockFromForm(data);
     const conflicts = studioConflictsForBlock(block, block.id);
+    if (conflicts.some(c=>c.item?.certificateId)) return alert("Это время занято по сертификату.");
     if (conflicts.length && !confirm("В это время студия уже занята. Сохранить блок с конфликтом?")) return;
     if (data.id) state.studioBlocks = (state.studioBlocks || []).map((item) => item.id === data.id ? block : item);
     else state.studioBlocks = [...(state.studioBlocks || []), block];
@@ -4577,12 +4596,13 @@ function bindViewEvents() {
     const existingBooking = state.bookings.find((item) => item.id === data.id);
     if (existingBooking ? !canEditBooking(existingBooking) : !canCreateBooking()) return;
     const studioConflicts = studioConflictsForBooking(booking, booking.id);
+    if (studioConflicts.some(c=>c.item?.certificateId)) return alert("Это время занято по сертификату.");
     if (studioConflicts.length && !confirm("В это время студия уже занята. Сохранить запись с конфликтом?")) return;
     const sale = event.target.pendingSessionSale;
     if (sale) {
       if (!isManagerRole() || !existingBooking || !canChangeBookingStatus(existingBooking) ||
           sale.sessionBookingId !== booking.id || ['отменено','завершено'].includes(existingBooking.status) ||
-          booking.status !== 'завершено' || sale.clientId !== booking.clientId ||
+          booking.status !== 'завершено' || (sale.saleKind !== "certificate" && sale.clientId !== booking.clientId) ||
           state.payments.some(p => p.id === sale.id)) {
         alert('Продажа не сохранена. Проверьте клиента и убедитесь, что сессию уже можно завершить.');
         return;
@@ -4601,7 +4621,7 @@ function bindViewEvents() {
     }
     upsertClientFromBooking(booking);
     if (booking.status === "завершено") completeBooking(booking.id);
-    if (sale) state.payments.push(sale);
+    if (sale) { event.target.applyCertificate?.(); state.payments.push(sale); }
     selectedBookingId = booking.id;
     bookingModalOpen = false;
     editingBookingId = null;
@@ -5068,6 +5088,7 @@ function bindViewEvents() {
     const existingBooking = state.bookings.find((item) => item.id === data.id);
     if (existingBooking ? !canEditBooking(existingBooking) : !canCreateBooking()) return;
     const studioConflicts = studioConflictsForBooking(booking, booking.id);
+    if (studioConflicts.some(c=>c.item?.certificateId)) return alert("Это время занято по сертификату.");
     if (studioConflicts.length && !confirm("В это время студия уже занята. Сохранить запись с конфликтом?")) return;
     if (data.id) {
       state.bookings = state.bookings.map((item) => (item.id === data.id ? booking : item));

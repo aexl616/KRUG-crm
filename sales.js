@@ -12,7 +12,7 @@ const salesButton='<button class="btn secondary krug-create sale-sidebar-create"
 function track(kind){
  const list=rows().filter(p=>p.saleKind===kind).sort((a,b)=>kind==='remote'?String(a.deadline).localeCompare(String(b.deadline)):String(b.date).localeCompare(String(a.date)));
  const open=list.filter(p=>!['done','cancelled'].includes(p.saleStatus)),done=list.filter(p=>p.saleStatus==='done'),cancelled=list.filter(p=>p.saleStatus==='cancelled');
- const draw=p=>`<button type="button" class="sale-row" data-krug-sale-edit="${esc(p.id)}"><span><strong>${esc(p.service)} · ${esc(p.client||'Без клиента')}</strong><small>${kind==='remote'?'Сдать '+esc(formatDate(p.deadline))+(p.employee?' · '+esc(p.employee):''):'№ '+esc(p.certificateCode||'—')}</small></span><span><strong>${money(p.orderAmount??p.amount)}</strong>${p.saleStatus==='cancelled'?'<small class="muted">Исключено из кассы · '+money(p.orderAmount??p.amount)+'</small>':''}<small class="${kind==='remote'&&!['done','cancelled'].includes(p.saleStatus)&&p.deadline<todayKey()?'sale-overdue':''}">${p.saleStatus==='cancelled'?'Отменён':p.saleStatus==='done'?(kind==='remote'?'Сдано':'Использован'):(kind==='remote'?(p.deadline<todayKey()?'Просрочено':'В работе'):'Активен')}</small></span></button>`;
+ const draw=p=>`<button type="button" class="sale-row" data-krug-sale-edit="${esc(p.id)}"><span><strong>${esc(p.service)} · ${esc(p.client||(kind==='certificate'?'Заполнить позже':'Без клиента'))}</strong><small>${kind==='remote'?'Сдать '+esc(formatDate(p.deadline))+(p.employee?' · '+esc(p.employee):''):'№ '+esc(p.certificateCode||'—')+(p.certificateVisit?' · '+esc(formatDate(p.certificateVisit.date))+' '+esc(p.certificateVisit.time):'')}</small></span><span><strong>${money(p.orderAmount??p.amount)}</strong>${p.saleStatus==='cancelled'?'<small class="muted">Исключено из кассы · '+money(p.orderAmount??p.amount)+'</small>':''}<small class="${kind==='remote'&&!['done','cancelled'].includes(p.saleStatus)&&p.deadline<todayKey()?'sale-overdue':''}">${p.saleStatus==='cancelled'?'Отменён':p.saleStatus==='done'?(kind==='remote'?'Сдано':'Использован'):(kind==='remote'?(p.deadline<todayKey()?'Просрочено':'В работе'):'Активен')}</small></span></button>`;
  return `<section class="crm-clean-section sale-tracker"><div class="crm-section-head"><div><h2>${kind==='remote'?'Дистанционные заказы':'Сертификаты'}</h2><p>${open.length} ${kind==='remote'?'в работе':'активных'}</p></div></div>${open.map(draw).join('')||'<p class="muted">Пока нет активных.</p>'}${done.length?`<details class="sale-completed"><summary>${kind==='remote'?'Сданные':'Использованные'} · ${done.length}</summary>${done.map(draw).join('')}</details>`:''}${cancelled.length?`<details class="sale-completed"><summary>Отменённые · ${cancelled.length}</summary>${cancelled.map(draw).join('')}</details>`:''}</section>`;
 }
 const sidebarBase=renderSidebar;renderSidebar=function(){const html=sidebarBase();return allowed()?html.replace(/(<button[^>]*class="btn krug-create"[^>]*>[\s\S]*?<\/button>)/,'$1'+salesButton):html;};
@@ -62,7 +62,7 @@ document.addEventListener('input',refreshPaymentTip);
 document.addEventListener('change',refreshPaymentTip);
 const paymentFilter=filteredPayments;filteredPayments=function(){return paymentFilter().filter(p=>p.salePaid!==false);};
 const payRow=renderPaymentRow;renderPaymentRow=function(p,index,visible){
- let html=payRow(p);
+ let html=payRow(p.saleKind==='certificate'&&!p.clientId?{...p,client:'Заполнить позже'}:p);
  const tip=paidTip(p.bookingId);
  const sales=sessionSales(p.bookingId);
  if(p.sessionBookingId&&sessionSales(p.sessionBookingId).includes(p)&&visible?.includes(paymentForBooking(p.sessionBookingId))&&paymentForBooking(p.sessionBookingId)?.bookingId===p.sessionBookingId)return '';
@@ -176,12 +176,86 @@ const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=servic
  }
  return result;};
 document.addEventListener('change',e=>{const el=e.target;if(!el.matches('#bookingCategorySelect,#categorySelect')||!el.closest('#bookingModalForm,#bookingForm'))return;e.stopImmediatePropagation();const form=el.form,select=form.elements.serviceId,options=allCatalog().filter(s=>s.active!==false&&!remote(s)&&s.categoryId===el.value);select.innerHTML=options.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');if(options[0]){applyBookingServiceFields(options[0],form);if(typeof updateBookingConflictWarning==='function')updateBookingConflictWarning();}},true);
+const scheduleWithBookings=renderBookings;
+renderBookings=function(){
+ const html=scheduleWithBookings();
+ if(!allowed())return html;
+ const query=bookingSearchFilter.trim().toLowerCase();
+ const visits=(state.studioBlocks||[]).filter(b=>b.certificateId&&isActiveStudioBlock(b))
+  .map(block=>({block,p:rows().find(p=>p.id===block.certificateId)}))
+  .filter(({block,p})=>p&&(!query||[block.title,p.client,p.certificateCode].join(' ').toLowerCase().includes(query)))
+  .sort((a,b)=>studioTimestamp(a.block.date,a.block.time)-studioTimestamp(b.block.date,b.block.time));
+ if(!visits.length)return html;
+ const list=visits.map(({block,p})=>`<button class="sale-row" type="button" data-krug-sale-edit="${esc(p.id)}"><span><strong>${formatDate(block.date)} · ${eventTimeRange(block)}</strong><small>${esc(p.client||'Клиент пока не указан')}</small></span><span>№ ${esc(p.certificateCode)}</span></button>`).join('');
+ const marker='<div class="crm-booking-list">';
+ return html.replace(marker,`<details class="sale-completed" open><summary>Визиты по сертификатам · ${visits.length}</summary>${list}</details>`+marker);
+};
 window.openSessionSale=b=>{
  const form=document.querySelector('#bookingModalForm');
  if(!form||!form.reportValidity())return;
  if(form.elements.outcome.value==='absent')return alert('При неявке продажа недоступна.');
  dialog('remote','',b);
 };
+function certificateFields(old){
+ const visit=old?.certificateVisit;
+ return `<div data-cert-new hidden class="sale-grid cert-new">
+ <label class="sale-field">Имя или псевдоним<input name="certName" maxlength="80" autocomplete="off"></label>
+ <label class="sale-field">Telegram<input name="certTelegram" placeholder="@username" maxlength="33"></label>
+ <label class="sale-field">Телефон<input name="certPhone" type="tel" maxlength="25" placeholder="Необязательно"></label></div>
+ <p data-cert-later hidden class="sale-note">Укажите клиента, когда будете отмечать сертификат использованным.</p>
+ <div class="cert-visit"><label class="sale-field">Дата визита · необязательно<input name="visitDate" type="date" value="${esc(visit?.date||'')}"></label>
+ <div data-cert-time class="sale-grid" hidden><label class="sale-field">Начало<input type="time" name="visitTime" value="${esc(visit?.time||'')}"></label>
+ <label class="sale-field">Длительность, ч<input type="number" name="visitHours" min="1" max="24" step="0.5" value="${Number(visit?.hours)||1}"></label></div>
+ <button type="button" class="link-button" data-cert-clear hidden>Убрать бронь</button></div>`;
+}
+function bindCertificate(f){
+ const e=f.elements,clear=f.querySelector('[data-cert-clear]');
+ function update(){
+  const done=e.saleStatus.value==='done',later=e.clientId.querySelector('[value="__later"]');
+  later.disabled=done;
+  if(done&&later.selected){e.clientId.value='';e.clientId.focus();}
+  f.querySelector('.cert-visit').hidden=done;
+ e.visitDate.disabled=done;
+ const create=e.clientId.value==='__new',scheduled=!done&&!!e.visitDate.value;
+  f.querySelector('[data-cert-new]').hidden=!create;
+  e.certName.required=create;
+  f.querySelector('[data-cert-later]').hidden=e.clientId.value!=='__later';
+  f.querySelector('[data-cert-time]').hidden=clear.hidden=!scheduled;
+  e.visitTime.required=e.visitHours.required=scheduled;
+  e.visitTime.disabled=e.visitHours.disabled=!scheduled;
+ }
+ clear.onclick=()=>{e.visitDate.value='';update();};
+ for(const field of [e.clientId,e.saleStatus,e.visitDate])field.addEventListener('change',update);
+ update();
+}
+function prepareCertificate(data,payment,old){
+ let profile=null,block=null;
+ if(data.clientId==='__new'){
+  const name=data.certName.trim(),phone=data.certPhone.trim(),telegram=data.certTelegram.trim().replace(/^@/,'');
+  if(!name||/[<>]/.test(name+phone)||telegram&&!/^[a-zA-Z0-9_]{1,32}$/.test(telegram))throw Error('Проверьте имя и Telegram клиента.');
+  if(state.clients.some(c=>clientMatchesRecord(c,{name,phone,telegram})))throw Error('Клиент уже есть в базе. Выберите его из списка.');
+  profile={id:crypto.randomUUID(),name,phone,telegram:telegram?'@'+telegram:'',tags:[],status:'Новый',notes:'',comment:'',createdAt:payment.updatedAt};
+  payment.clientId=profile.id;payment.client=name;
+ }else if(data.clientId==='__later'&&payment.saleStatus==='active'){
+  payment.clientId='';payment.client='';
+ }else if(!payment.clientId)throw Error('Выберите или создайте клиента для сертификата.');
+ const visit=payment.saleStatus==='done'?old?.certificateVisit||null:data.visitDate?{date:data.visitDate,time:data.visitTime,hours:Number(data.visitHours)}:null;
+ payment.certificateVisit=visit;
+ const id='cert-'+payment.id;
+ if(visit&&payment.saleStatus==='active'){
+  if(!hasValidEventTime(visit)||!KrugFinance.validDate(visit.date)||visit.hours<1||visit.hours>24||!Number.isInteger(visit.hours*2))throw Error('Проверьте дату, время и длительность визита.');
+  const start=studioTimestamp(visit.date,visit.time);
+  if(!Number.isFinite(start)||start<Date.now()&&!(old?.saleStatus==='active'&&old.certificateVisit?.date===visit.date&&old.certificateVisit.time===visit.time))throw Error('Выберите будущее время визита.');
+  const existing=(state.studioBlocks||[]).find(b=>b.id===id);
+  block={id,certificateId:payment.id,date:visit.date,time:visit.time,duration:visit.hours*60+' мин',type:'Другое',title:'Сертификат № '+payment.certificateCode,status:'active',createdAt:existing?.createdAt||payment.updatedAt,updatedAt:payment.updatedAt};
+  if(studioConflictsForBlock(block,id).length)throw Error('Это время занято. Выберите другой интервал для сертификата.');
+ }
+ return ()=>{
+  if(profile)state.clients.push(profile);
+  state.studioBlocks=(state.studioBlocks||[]).filter(b=>b.id!==id);
+  if(block)state.studioBlocks.push(block);
+ };
+}
 function dialog(kind='remote',id='',session=null,draft={}){
  if(!allowed())return;document.querySelector('#krugSaleDialog')?.remove();
  const old=rows().find(p=>p.id===id);if(old)kind=old.saleKind;
@@ -190,7 +264,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  const services=saleServices();if(old?.saleKind==='remote'&&!services.some(s=>s.id===old.serviceId))services.push({id:old.serviceId,name:old.service,price:old.orderAmount??old.amount});
  const date=old?.orderDate||old?.date||draft.date||session?.date||todayKey();const selected=old?.serviceId||services[0]?.id||'';
  const opts=(arr,val,lab,sel)=>arr.map(x=>`<option value="${esc(val(x))}" ${val(x)===sel?'selected':''}>${esc(lab(x))}</option>`).join('');
- const clientField=`<label class="sale-field">Клиент<select name="clientId" ${kind==='tip'?'':'required'}><option value="">${kind==='tip'?'Не указан':'Выбрать клиента'}</option>${opts(clients,c=>c.id,c=>c.name+(c.telegram?' · '+c.telegram:''),old?.clientId||draft.clientId||session?.clientId)}</select></label>`;
+ const clientField=`<label class="sale-field">Клиент<select name="clientId" ${kind==='tip'?'':'required'}><option value="">${kind==='tip'?'Не указан':'Выбрать клиента'}</option>${kind==='certificate'?`<option value="__new">＋ Создать клиента</option><option value="__later" ${old&&!old.clientId?'selected':''}>Заполнить позже</option>`:''}${opts(clients,c=>c.id,c=>c.name+(c.telegram?' · '+c.telegram:''),old?.clientId||draft.clientId||session?.clientId)}</select></label>`;
  const employeeField=`<label class="sale-field" ${kind==='tip'?'data-tip-employee':''}>Исполнитель<select name="employeeId" ${kind==='remote'?'required':''}><option value="">Выбрать</option>${opts(employees,u=>u.id,u=>u.name,old?.employeeId||draft.employeeId||session?.employeeId||(kind==='remote'?studioEngineer()?.id:''))}</select></label>`;
  const dateField=`<label class="sale-field">${kind==='remote'?'Дата заказа':'Дата оплаты'}<input type="date" name="date" required max="${todayKey()}" value="${esc(date)}"></label>`;
  const statusField=kind==='tip'?'':`<label class="sale-field">Статус<select name="saleStatus"><option value="active" ${!old||old.saleStatus==='active'?'selected':''}>${kind==='remote'?'В работе':'Активен'}</option><option value="done" ${old?.saleStatus==='done'?'selected':''}>${kind==='remote'?'Сдано':'Использован'}</option>${kind==='remote'?`<option value="cancelled" ${old?.saleStatus==='cancelled'?'selected':''}>Отменён</option>`:''}</select></label>`;
@@ -202,6 +276,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  ${kind!=='tip'&&!old?`<div class="sale-kind" role="group" aria-label="Тип продажи"><button type="button" data-sale-kind="remote" aria-pressed="${kind==='remote'}">Дистанционная услуга</button><button type="button" data-sale-kind="certificate" aria-pressed="${kind==='certificate'}">Сертификат</button></div>`:''}
  <div class="sale-body">
  ${kind==='remote'?`<div class="sale-grid sale-main-fields">${clientField}<label class="sale-field">Услуга<select name="serviceId" required>${opts(services,s=>s.id,s=>s.name,selected)}</select></label></div><div class="sale-addons" data-sale-addons hidden></div><div class="sale-grid">${employeeField}${statusField}</div><div class="sale-dates">${dateField}<label class="sale-field">Срок<select name="term">${[2,3,5,7,10,14,21,30].map(n=>`<option value="${n}" ${!old&&n===2?'selected':''}>${n} дн.</option>`).join('')}<option value="custom" ${old?'selected':''}>Своя дата</option></select></label><label class="sale-field sale-deadline">Сдать к<input type="date" name="deadline" required value="${esc(old?.deadline||dateOffset(date,2))}"></label></div>`:`<div class="sale-grid">${clientField}${dateField}${statusField}</div>`}
+ ${kind==='certificate'?certificateFields(old):''}
  ${kind==='tip'?`<div class="sale-grid"><label class="sale-field">Распределение<select name="tipMode"><option value="studio">100% студии</option><option value="employee">100% сотруднику</option><option value="custom">Свой процент</option></select></label><label class="sale-field" data-tip-percent>Сотруднику, %<input name="tipPercent" type="number" min="0" max="100" step="1" value="${old?.tipPercent??0}"></label>${employeeField}</div><p class="sale-note" data-tip-preview></p>`:''}
  <details class="sale-comment" ${comment?'open':''}><summary>Комментарий <span>(необязательно)</span></summary><input aria-label="Комментарий" name="comment" placeholder="Добавить комментарий" value="${esc(comment)}"></details>
  </div>
@@ -211,7 +286,8 @@ function dialog(kind='remote',id='',session=null,draft={}){
  ${kind==='remote'?'<p class="sale-note" data-prepay-note>100% предоплата · отмена исключает сумму из кассы</p>':''}
  </footer></form>`;
  document.body.append(d);d.showModal();const f=d.querySelector('form'),el=f.elements;
- if(session){
+ if(kind==='certificate')bindCertificate(f);
+ if(session&&kind!=='certificate'){
   el.saleStatus?.querySelector('[value="cancelled"]')?.remove();
   if(session.clientId&&el.clientId.value===session.clientId){
    for(const option of el.clientId.options)option.disabled=!option.selected;
@@ -242,7 +318,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  if(el.serviceId){el.serviceId.onchange=()=>addons(true);addons();}
  function split(){if(!el.tipMode)return;const mode=el.tipMode.value;if(mode!=='custom')el.tipPercent.value=mode==='employee'?100:0;const percent=Number(el.tipPercent.value)||0;d.querySelector('[data-tip-percent]').hidden=mode!=='custom';d.querySelector('[data-tip-employee]').hidden=percent<=0;el.employeeId.required=percent>0;d.querySelector('[data-tip-preview]').textContent='Студии '+money(round(Number(el.amount.value||0)*(100-percent)/100))+' · сотруднику '+money(round(Number(el.amount.value||0)*percent/100));}
  if(el.tipMode){el.tipMode.value=old?.tipPercent===100?'employee':old?.tipPercent>0?'custom':'studio';f.addEventListener('input',split);split();}
- f.onsubmit=e=>{e.preventDefault();if(!allowed()||!f.reportValidity())return;const data=Object.fromEntries(new FormData(f)),s=services.find(x=>x.id===data.serviceId),client=clients.find(c=>c.id===data.clientId),emp=employees.find(u=>u.id===data.employeeId),amount=round(data.amount),pct=kind==='tip'?Number(data.tipPercent):0;if(!Number.isFinite(amount)||amount<=0||amount>10000000||pct<0||pct>100||pct>0&&!emp||kind!=='tip'&&!client||kind==='remote'&&(!s||!emp||data.deadline<dateOffset(data.date,2)||data.deadline>dateOffset(data.date,30)))return alert('Проверьте сумму, клиента, сотрудника и срок (2–30 дней).');
+ f.onsubmit=e=>{e.preventDefault();if(!allowed()||!f.reportValidity())return;const data=Object.fromEntries(new FormData(f)),s=services.find(x=>x.id===data.serviceId),client=clients.find(c=>c.id===data.clientId),emp=employees.find(u=>u.id===data.employeeId),amount=round(data.amount),pct=kind==='tip'?Number(data.tipPercent):0;if(!Number.isFinite(amount)||amount<=0||amount>10000000||pct<0||pct>100||pct>0&&!emp||kind==='remote'&&!client||kind==='remote'&&(!s||!emp||data.deadline<dateOffset(data.date,2)||data.deadline>dateOffset(data.date,30)))return alert('Проверьте сумму, клиента, сотрудника и срок (2–30 дней).');
  const isPaid=kind!=='remote'||data.saleStatus!=='cancelled',cashAmount=isPaid?amount:0;
  if(kind==='remote'&&old&&old.saleStatus!=='cancelled'&&data.saleStatus==='cancelled'&&!confirm('Отменить заказ? Сумма будет исключена из кассы и копилок CRM.'))return;
  const now=new Date().toISOString(),tipEmployee=kind==='tip'?round(amount*pct/100):0;
@@ -253,17 +329,22 @@ function dialog(kind='remote',id='',session=null,draft={}){
    payment=KrugFinance.remoteSaleFinance(payment,old,state.settings.distribution);
  }
  if(old?.legacyBooking)payment.legacyBooking={...old.legacyBooking,status:data.saleStatus==='done'?'завершено':data.saleStatus==='cancelled'?'отменено':'в процессе',employeeId:emp?.id||old.legacyBooking.employeeId,employee:emp?.name||old.legacyBooking.employee,amount:amount};
+ let applyCertificate;
+ if(kind==='certificate'){
+  try{applyCertificate=prepareCertificate(data,payment,old);}catch(error){alert(error.message);return;}
+ }
  if(session){
   const form=document.querySelector('#bookingModalForm');
   if(!form||editingBookingId!==session.id||!form.elements.outcome)return alert('Откройте расчёт сессии заново.');
   if(payment.saleStatus==='cancelled'||form.elements.outcome.value==='absent')return alert('Проверьте статус продажи и записи.');
   payment.sessionBookingId=session.id;
-  form.pendingSessionSale=payment;
-  try{form.requestSubmit();}finally{delete form.pendingSessionSale;}
+  form.pendingSessionSale=payment;form.applyCertificate=applyCertificate;
+  try{form.requestSubmit();}finally{delete form.pendingSessionSale;delete form.applyCertificate;}
   if(rows().some(p=>p.id===payment.id))d.close();
   return;
  }
- if(old?.sessionBookingId&&old.clientId!==payment.clientId)return alert('Продажа привязана к записи. Нельзя менять клиента.');
+ if(old?.sessionBookingId&&kind!=='certificate'&&old.clientId!==payment.clientId)return alert('Продажа привязана к записи. Нельзя менять клиента.');
+ applyCertificate?.();
  if(old)state.payments=rows().map(p=>p.id===old.id?payment:p);else state.payments.push(payment);saveState();d.close();if(!session)render();};
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-krug-sale],[data-krug-sale-edit]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(b.closest('.krug-more-menu')?.open)b.closest('.krug-more-menu').close();if(b.hasAttribute('data-krug-sale-edit'))dialog('remote',b.dataset.krugSaleEdit);else dialog(b.dataset.krugSale==='certificate'?'certificate':'remote');},true);

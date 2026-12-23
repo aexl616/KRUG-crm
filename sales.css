@@ -96,3 +96,7 @@
 .krug-booking-facts>div:has(.payment-breakdown){grid-column:1/-1}
 .krug-booking-facts .payment-breakdown>span{white-space:normal;overflow-wrap:anywhere}
 .payment-breakdown>span:not(:first-child){color:#ff995f}
+.sale-form .cert-visit{display:grid;gap:10px;border-top:1px solid #343638;padding-top:12px}
+.sale-form .cert-visit .link-button{justify-self:start}
+.sale-form .cert-new label:first-child{grid-column:1/-1}
+.sale-form .cert-visit input{min-width:0;width:100%;box-sizing:border-box}
