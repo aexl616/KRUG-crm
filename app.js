@@ -4578,6 +4578,16 @@ function bindViewEvents() {
     if (existingBooking ? !canEditBooking(existingBooking) : !canCreateBooking()) return;
     const studioConflicts = studioConflictsForBooking(booking, booking.id);
     if (studioConflicts.length && !confirm("В это время студия уже занята. Сохранить запись с конфликтом?")) return;
+    const sale = event.target.pendingSessionSale;
+    if (sale) {
+      if (!isManagerRole() || !existingBooking || !canChangeBookingStatus(existingBooking) ||
+          sale.sessionBookingId !== booking.id || ['отменено','завершено'].includes(existingBooking.status) ||
+          booking.status !== 'завершено' || sale.clientId !== booking.clientId ||
+          state.payments.some(p => p.id === sale.id)) {
+        alert('Продажа не сохранена. Проверьте клиента и убедитесь, что сессию уже можно завершить.');
+        return;
+      }
+    }
     const previousStatus = state.bookings.find((item) => item.id === booking.id)?.status;
     if (!data.id) {
       appendStatusHistory(booking, booking.status, "создана запись");
@@ -4591,6 +4601,7 @@ function bindViewEvents() {
     }
     upsertClientFromBooking(booking);
     if (booking.status === "завершено") completeBooking(booking.id);
+    if (sale) state.payments.push(sale);
     selectedBookingId = booking.id;
     bookingModalOpen = false;
     editingBookingId = null;

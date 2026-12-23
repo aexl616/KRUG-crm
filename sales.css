@@ -92,3 +92,7 @@
 .payment-breakdown>strong{font-size:14px;color:#fff}
 #paymentForm [data-payment-tip][hidden]{display:none}
 #paymentForm [data-payment-tip]:not([hidden]){padding:10px 14px;background:#202123;border-radius:10px}
+.crm-booking-client .sale-cal-tag,.calendar-booking .sale-cal-tag{display:block!important;color:#ffad75!important;font-size:11px;line-height:1.35;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.krug-booking-facts>div:has(.payment-breakdown){grid-column:1/-1}
+.krug-booking-facts .payment-breakdown>span{white-space:normal;overflow-wrap:anywhere}
+.payment-breakdown>span:not(:first-child){color:#ff995f}

@@ -33,15 +33,20 @@ const clientDetail=renderClientDetail;renderClientDetail=function(v){const c=fin
 function paidTip(id){
  return id&&allowed()?rows().find(t=>t.tipBookingId===id&&t.salePaid!==false&&t.saleStatus!=='cancelled'&&Number(t.amount)>0):null;
 }
-function paymentBreakdown(base,tip){
- return `<span class="payment-breakdown"><span>Услуга ${money(base)}</span><span>Чаевые +${money(tip.amount)}</span><strong>Итого ${money(KrugFinance.amount(Number(base)+Number(tip.amount)))}</strong></span>`;
+function sessionSales(id){
+ return id&&allowed()?rows().filter(p=>p.sessionBookingId===id&&['remote','certificate'].includes(p.saleKind)&&p.salePaid!==false&&p.saleStatus!=='cancelled'):[];
+}
+function paymentBreakdown(base,tip,sales=[]){
+ const total=Number(base)+Number(tip?.amount||0)+sales.reduce((sum,p)=>sum+Number(p.amount),0);
+ const extras=sales.map(p=>`<span>Продажа · ${esc(p.service)} +${money(p.amount)}</span>`).join('');
+ return `<span class="payment-breakdown"><span>Услуга ${money(base)}</span>${extras}${tip?`<span>Чаевые +${money(tip.amount)}</span>`:""}<strong>Итого ${money(KrugFinance.amount(total))}</strong></span>`;
 }
 const pay=renderPayments;
 renderPayments=function(){
- const html=pay(),payment=rows().find(p=>p.id===editingPaymentId),tip=paidTip(payment?.bookingId);
+ const html=pay(),payment=rows().find(p=>p.id===editingPaymentId),tip=paidTip(payment?.bookingId),sales=sessionSales(payment?.bookingId);
  if(!allowed())return html;
  const marker='<form id="paymentForm" class="form-grid">';
- return html.replace(marker,marker+`<div class="field full" data-payment-tip ${tip?'':'hidden'}>${tip?paymentBreakdown(payment.amount,tip):''}</div>`);
+ return html.replace(marker,marker+`<div class="field full" data-payment-tip ${tip||sales.length?'':'hidden'}>${tip||sales.length?paymentBreakdown(payment.amount,tip,sales):''}</div>`);
 };
 function refreshPaymentTip(e){
  const form=e.target.form;
@@ -49,8 +54,9 @@ function refreshPaymentTip(e){
  const box=form.querySelector('[data-payment-tip]');
  if(!box)return;
  const tip=paidTip(form.elements.bookingId.value);
- box.hidden=!tip;
- box.innerHTML=tip?paymentBreakdown(form.elements.amount.value||0,tip):'';
+ const sales=sessionSales(form.elements.bookingId.value);
+ box.hidden=!tip&&!sales.length;
+ box.innerHTML=!box.hidden?paymentBreakdown(form.elements.amount.value||0,tip,sales):'';
 }
 document.addEventListener('input',refreshPaymentTip);
 document.addEventListener('change',refreshPaymentTip);
@@ -58,8 +64,12 @@ const paymentFilter=filteredPayments;filteredPayments=function(){return paymentF
 const payRow=renderPaymentRow;renderPaymentRow=function(p,index,visible){
  let html=payRow(p);
  const tip=paidTip(p.bookingId);
- if(tip&&paymentForBooking(p.bookingId)?.id===p.id){
-  return html.replace('<td><strong>'+money(Number(p.amount))+'</strong></td>','<td>'+paymentBreakdown(p.amount,tip)+'</td>');
+ const sales=sessionSales(p.bookingId);
+ if(p.sessionBookingId&&sessionSales(p.sessionBookingId).includes(p)&&visible?.includes(paymentForBooking(p.sessionBookingId))&&paymentForBooking(p.sessionBookingId)?.bookingId===p.sessionBookingId)return '';
+ if((tip||sales.length)&&paymentForBooking(p.bookingId)?.id===p.id){
+  const links=sales.map(s=>`<button type="button" class="link-button" data-krug-sale-edit="${esc(s.id)}">${esc(s.service)} · ${esc(s.method||'')}</button>`).join('');
+  html=html.replace('<div class="row-actions">',links+'<div class="row-actions">');
+  return html.replace('<td><strong>'+money(Number(p.amount))+'</strong></td>','<td>'+paymentBreakdown(p.amount,tip,sales)+'</td>');
  }
  if(p.tipBookingId){
   const linked=paymentForBooking(p.tipBookingId);
@@ -67,6 +77,14 @@ const payRow=renderPaymentRow;renderPaymentRow=function(p,index,visible){
   return html.replace('ручной доход','Чаевые за запись').replace(/data-edit="[^"]*"/g,'data-open-booking="'+esc(p.tipBookingId)+'"').replace(/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g,'');
  }
  return p.saleKind?html.replace(/data-edit="[^"]*"/g,'data-krug-sale-edit="'+esc(p.id)+'"').replace(p.saleKind==='remote'?/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g:/$^/g,''):html;};
+function saleTag(b){
+ if(!allowed()||!b)return '';
+ const items=sessionSales(b.id);
+ if(b.clientId)items.push(...rows().filter(p=>!p.sessionBookingId&&p.saleKind==='remote'&&p.salePaid!==false&&p.saleStatus!=='cancelled'&&p.clientId===b.clientId&&(p.orderDate||p.date)===b.date));
+ if(!items.length)return '';
+ const text='↗ Продажа · '+items.map(p=>esc(p.service)+' '+money(p.amount)).join(' · ');
+ return `<span class="sale-cal-tag" title="${text}">${text}</span>`;
+}
 function tipText(total,pct){
  const {studio,employee}=KrugFinance.tipSplit(total,pct);
  return `Студии ${money(studio)} · Сотруднику ${money(employee)}`;
@@ -81,7 +99,7 @@ function tipBadge(b,compact=false){
 const tipCardBase=renderBookingCard;
 renderBookingCard=function(b){
  const marker='</span><span class="crm-booking-service">';
- return tipCardBase(b).replace(marker,tipBadge(b)+marker);
+ return tipCardBase(b).replace(marker,tipBadge(b)+saleTag(b)+marker);
 };
 const tipDetailsBase=renderBookingDetailsPanel;
 renderBookingDetailsPanel=function(){
@@ -89,9 +107,9 @@ renderBookingDetailsPanel=function(){
  if(!allowed()||selectedStudioBlockId)return html;
  const b=state.bookings.find(item=>item.id===selectedBookingId),badge=tipBadge(b);
  const marker='<div class="krug-booking-facts">';
- const tip=paidTip(b?.id),payment=tip&&paymentForBooking(b.id);
+ const tip=paidTip(b?.id),sales=sessionSales(b?.id),payment=(tip||sales.length)&&paymentForBooking(b.id);
  if(payment&&html.includes('data-open-payment="'+payment.id+'"')){
-  return html.replace('data-open-payment="'+payment.id+'">'+money(payment.amount)+'</button>',`data-open-payment="${payment.id}">${paymentBreakdown(payment.amount,tip)}</button><small class="schedule-tip">${tipText(tip.amount,tip.tipPercent)}</small>`);
+  return html.replace('data-open-payment="'+payment.id+'">'+money(payment.amount)+'</button>',`data-open-payment="${payment.id}">${paymentBreakdown(payment.amount,tip,sales)}</button>${tip?`<small class="schedule-tip">${tipText(tip.amount,tip.tipPercent)}</small>`:''}`);
  }
  return badge?html.replace(marker,marker+`<div class="full">${badge}<strong>${tipText(b.bookingTip.amount,b.bookingTip.employeePercent)}</strong></div>`):html;
 };
@@ -102,7 +120,8 @@ const oldFiltered=filteredBookings;filteredBookings=function(){const now=Date.no
 const cal=renderCalendarBooking;renderCalendarBooking=function(b){let html=cal(b);
  const badge=tipBadge(b,true);
  if(badge)html=html.replace('<strong>','<strong class="tip-heading"><span>').replace('</strong>','</span>'+badge+'</strong>');
- if(!allowed()||!b.clientId)return html;const purchased=rows().filter(p=>p.saleKind==='remote'&&p.saleStatus!=='cancelled'&&p.clientId===b.clientId&&(p.orderDate||p.date)===b.date);return purchased.length?html.replace('</article>',`<span class="sale-cal-tag" title="${esc(purchased.map(p=>p.service).join(', '))}">↗ ${esc(purchased.map(p=>p.service).join(', '))}</span></article>`):html;};
+ const tag=saleTag(b);
+ return tag?html.replace('</strong>','</strong>'+tag):html;};
 // Filter only booking selectors, not payment or settings catalogs.
 const allCatalog=catalogServices,allGroups=catalogGroups;
 function bookingOnly(fn){return function(...args){const services=allCatalog();const existing=state.bookings.find(b=>b.id===editingBookingId);const filtered=services.filter(s=>!remote(s)||s.id===existing?.serviceId);catalogServices=()=>filtered;catalogGroups=()=>allGroups().filter(g=>filtered.some(s=>s.categoryId===g.id));try{return fn.apply(this,args);}finally{catalogServices=allCatalog;catalogGroups=allGroups;}};}
@@ -157,7 +176,12 @@ const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=servic
  }
  return result;};
 document.addEventListener('change',e=>{const el=e.target;if(!el.matches('#bookingCategorySelect,#categorySelect')||!el.closest('#bookingModalForm,#bookingForm'))return;e.stopImmediatePropagation();const form=el.form,select=form.elements.serviceId,options=allCatalog().filter(s=>s.active!==false&&!remote(s)&&s.categoryId===el.value);select.innerHTML=options.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');if(options[0]){applyBookingServiceFields(options[0],form);if(typeof updateBookingConflictWarning==='function')updateBookingConflictWarning();}},true);
-window.openSessionSale=b=>dialog('remote','',b);
+window.openSessionSale=b=>{
+ const form=document.querySelector('#bookingModalForm');
+ if(!form||!form.reportValidity())return;
+ if(form.elements.outcome.value==='absent')return alert('При неявке продажа недоступна.');
+ dialog('remote','',b);
+};
 function dialog(kind='remote',id='',session=null,draft={}){
  if(!allowed())return;document.querySelector('#krugSaleDialog')?.remove();
  const old=rows().find(p=>p.id===id);if(old)kind=old.saleKind;
@@ -183,10 +207,16 @@ function dialog(kind='remote',id='',session=null,draft={}){
  </div>
  <footer class="sale-footer">
  <div class="sale-footer-controls"><label class="sale-field sale-amount">${kind==='certificate'?'Номинал':'Итого, ₽'}<input name="amount" inputmode="decimal" type="number" min="0.01" step="0.01" required value="${esc(initialAmount)}"></label>
- <label class="sale-field">Оплата<select name="method">${[...new Set(['Наличные','Перевод','Карта','СБП','На студии',selectedMethod].filter(Boolean))].map(m=>`<option ${selectedMethod===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label><button class="btn sale-submit" type="submit">${old?'Сохранить':'Оформить продажу'}</button></div>
+ <label class="sale-field">Оплата<select name="method">${[...new Set(['Наличные','Перевод','Карта','СБП','На студии',selectedMethod].filter(Boolean))].map(m=>`<option ${selectedMethod===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label><button class="btn sale-submit" type="submit">${old?'Сохранить':session?'Продать и завершить запись':'Оформить продажу'}</button></div>
  ${kind==='remote'?'<p class="sale-note" data-prepay-note>100% предоплата · отмена исключает сумму из кассы</p>':''}
  </footer></form>`;
  document.body.append(d);d.showModal();const f=d.querySelector('form'),el=f.elements;
+ if(session){
+  el.saleStatus?.querySelector('[value="cancelled"]')?.remove();
+  if(session.clientId&&el.clientId.value===session.clientId){
+   for(const option of el.clientId.options)option.disabled=!option.selected;
+  }
+ }
  d.querySelector('#sale-title').focus({preventScroll:true});
  d.querySelector('[data-sale-close]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});
  d.querySelectorAll('[data-sale-kind]').forEach(button=>button.onclick=()=>{
@@ -223,6 +253,17 @@ function dialog(kind='remote',id='',session=null,draft={}){
    payment=KrugFinance.remoteSaleFinance(payment,old,state.settings.distribution);
  }
  if(old?.legacyBooking)payment.legacyBooking={...old.legacyBooking,status:data.saleStatus==='done'?'завершено':data.saleStatus==='cancelled'?'отменено':'в процессе',employeeId:emp?.id||old.legacyBooking.employeeId,employee:emp?.name||old.legacyBooking.employee,amount:amount};
+ if(session){
+  const form=document.querySelector('#bookingModalForm');
+  if(!form||editingBookingId!==session.id||!form.elements.outcome)return alert('Откройте расчёт сессии заново.');
+  if(payment.saleStatus==='cancelled'||form.elements.outcome.value==='absent')return alert('Проверьте статус продажи и записи.');
+  payment.sessionBookingId=session.id;
+  form.pendingSessionSale=payment;
+  try{form.requestSubmit();}finally{delete form.pendingSessionSale;}
+  if(rows().some(p=>p.id===payment.id))d.close();
+  return;
+ }
+ if(old?.sessionBookingId&&old.clientId!==payment.clientId)return alert('Продажа привязана к записи. Нельзя менять клиента.');
  if(old)state.payments=rows().map(p=>p.id===old.id?payment:p);else state.payments.push(payment);saveState();d.close();if(!session)render();};
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-krug-sale],[data-krug-sale-edit]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(b.closest('.krug-more-menu')?.open)b.closest('.krug-more-menu').close();if(b.hasAttribute('data-krug-sale-edit'))dialog('remote',b.dataset.krugSaleEdit);else dialog(b.dataset.krugSale==='certificate'?'certificate':'remote');},true);
