@@ -12,9 +12,12 @@
     const total=amount(order.orderAmount ?? order.amount);
     const cancelled=order.saleStatus==='cancelled';
     const prior=previous?.saleDistributionSnapshot||previous?.distributionSnapshot;
-    const full=prior&&Number(prior.amount)===total?prior:Settings.distributionSnapshot(total,prior?.categoryId||'online',distribution);
+    let full=prior&&Number(prior.amount)===total?prior:Settings.distributionSnapshot(total,prior?.categoryId||'online',distribution);
+    const rule=Settings.studioRule(order);
+    if(rule&&!full.allocations.some(a=>a.walletId==='studio-pay-u1'))full=Settings.studioAllocation(full,amount(total*rule.payoutPercent/100));
+    else if(!rule&&full.allocations.some(a=>a.walletId==='studio-pay-u1'))full=Settings.distributionSnapshot(total,'online',distribution);
     const zero={...full,amount:0,allocations:(full.allocations||[]).map(a=>({...a,amount:0}))};
-    return {...order,orderAmount:total,amount:cancelled?0:total,salePaid:!cancelled,saleDistributionSnapshot:full,distributionSnapshot:cancelled?zero:full};
+    return {...order,earningSnapshot:rule,orderAmount:total,amount:cancelled?0:total,salePaid:!cancelled,saleDistributionSnapshot:full,distributionSnapshot:cancelled?zero:full};
   }
   function classifyClient(client,bookings,today){
     const keys=new Set([client.id,client.miniAppClientId?'miniapp-client-'+client.miniAppClientId:null].filter(Boolean));
@@ -57,7 +60,14 @@
   const expenseSignature = e => JSON.stringify([e.category || 'Прочее',String(e.title || '').trim().toLowerCase(),e.employeeId || '']);
   function employeeId(data,b) { return b.employeeId || (data.users || []).find(u=>u.name === (b.employeeName || b.employee))?.id || ''; }
   function earningBookings(data) {
-    return [...(data.bookings||[]), ...(data.payments||[]).filter(p=>p.saleKind==='remote'&&p.saleStatus==='done'&&p.legacyBooking&&!((data.bookings||[]).some(b=>b.id===p.legacyBooking.id))).map(p=>({...p.legacyBooking,status:'завершено'}))];
+    const bookings=data.bookings||[];
+    const remote=(data.payments||[]).filter(p=>p.saleKind==='remote'&&p.saleStatus==='done'&&p.salePaid!==false)
+      .flatMap(p=>{
+        if(p.legacyBooking)return bookings.some(b=>b.id===p.legacyBooking.id)?[]:[{...p.legacyBooking,status:'завершено'}];
+        if(!Settings.studioRule(p))return [];
+        return [{...p,id:'sale-'+p.id,date:p.deliveredOn||p.date,status:'завершено'}];
+      });
+    return [...bookings,...remote];
   }
   function employeeRows(data, end, includeFuturePlans = false) {
     const bookings = earningBookings(data).filter(b=>b.date<=end && earning(data,b)>0);
@@ -89,11 +99,12 @@
     const received = b => sum(linked(b).filter(p=>until(p.date)));
     const unpaid = b => Math.max(0,amount(amount(b.amount)-received(b)));
     const employees=employeeRows(data,end,end===today);
+    const remoteReserve=limit=>sum(payments.filter(p=>p.saleKind==='remote'&&p.salePaid!==false&&p.employeeId==='u1'&&p.date<=limit&&(p.saleStatus==='active'||(p.saleStatus==='done'&&p.deliveredOn>limit))),p=>amount(p.amount*(p.earningSnapshot?.payoutPercent??40)/100));
     const saleRevenue=p=>p.salePaid===false||p.saleStatus==='cancelled'?0:p.saleKind==='tip'?Number(p.tipStudio||0):p.saleKind==='remote'?Number(p.amount||0):0;
     const revenue=sum(completed)+sum(actualPayments,saleRevenue),cashIn=sum(actualPayments),expenseTotal=sum(actualExpenses),payoutsPaid=sum(actualPayouts);
     const netCash=amount(cashIn-expenseTotal-payoutsPaid);
     const cashBalanceAsOf=amount(sum(payments.filter(p=>until(p.date)))-sum(expenses.filter(e=>until(e.date)))-sum(payouts.filter(p=>paid(p)&&until(payoutDate(p)))));
-    const employeeOutstanding=sum(employees,e=>e.outstanding),obligationsReserve=sum(employees,e=>e.reserve);
+    const employeeOutstanding=sum(employees,e=>e.outstanding),obligationsReserve=amount(sum(employees,e=>e.reserve)+remoteReserve(end));
     const freeCashAfterObligations=amount(cashBalanceAsOf-obligationsReserve);
     const rank = (rows,label) => { const groups=new Map();rows.forEach(row=>{const name=label(row);groups.set(name,(groups.get(name)||0)+cents(row.amount));});return [...groups].map(([name,value])=>({name,amount:value/100})).sort((a,b)=>b.amount-a.amount); };
     const month=periodRange('month',now),monthInside=d=>validDate(dateValue(d)) && dateValue(d)>=month.start && dateValue(d)<=month.end;
@@ -109,7 +120,7 @@
     const futureEarnedById=new Map();future.forEach(b=>{const id=employeeId(data,b);futureEarnedById.set(id,(futureEarnedById.get(id)||0)+cents(earning(data,{...b,status:'завершено'})));});
     const forecastReserve=sum(currentEmployees,e=>Math.max(amount(e.outstanding+(futureEarnedById.get(e.id)||0)/100),e.planned));
     const missingFutureReserve=[...futureEarnedById].filter(([id])=>!currentEmployees.some(e=>e.id===id)).reduce((n,[,value])=>n+value,0)/100;
-    const forecastPayouts=amount(monthPaid+forecastReserve+missingFutureReserve);
+    const forecastPayouts=amount(monthPaid+forecastReserve+missingFutureReserve+remoteReserve(today));
     const forecastRevenue=amount(sum(monthCompleted)+sum(future)+sum(payments.filter(p=>monthInside(p.date)&&p.date<=today),saleRevenue));
     const currentUnpaid=bookings.filter(b=>b.status==='завершено' && b.date<=today).reduce((total,b)=>total+Math.max(0,cents(b.amount)-cents(sum(linked(b).filter(p=>dateValue(p.date)<=today)))),0)/100;
     const futureCash=sum(future,b=>Math.max(0,amount(amount(b.amount)-sum(linked(b).filter(p=>dateValue(p.date)<=today)))));

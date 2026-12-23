@@ -22,11 +22,37 @@
   function validateEmployee(e){return !modes.includes(e.payoutMode)||!finite(e.payoutPercent,0,100)||!finite(e.payoutHourlyRate,0)||!finite(e.payoutFixedAmount,0)?'Процент должен быть 0–100, ставки — неотрицательными.':'';}
   function durationHours(b){const v=String(b.duration??'1 час').toLowerCase(),n=Number(v.match(/\d+(?:[.,]\d+)?/)?.[0].replace(',','.')||1);return /мин/.test(v)?n/60:/день|дня|дней/.test(v)?8:Number(b.duration)>24?n/60:n;}
   function earningRule(e,p){return {...employeeParams(e,p),completedOnly:p.completedOnly,includeCancelled:p.includeCancelled,rounding:p.rounding};}
+  function studioRule(b){
+    if(b.employeeId!=='u1')return null;
+    const service=String(b.serviceName||b.service||'').trim().toLowerCase();
+    const base={employeeId:'u1',completedOnly:true,includeCancelled:false,rounding:0,source:'studio-engineer'};
+    if(b.saleKind==='remote')return {...base,payoutMode:'percent',payoutPercent:40};
+    let rate;
+    if(b.serviceCategoryId==='rent'||b.serviceId==='hourly-rent'||service.includes('аренд'))rate=0;
+    else if(b.serviceId==='svc-work-hour'||/^час(ы)? работы$/.test(service))rate=600;
+    else if(['hourly-recording','hourly-morning','svc-podcast-record'].includes(b.serviceId)||/^запись( подкаста)?( |$)/.test(service))rate=300;
+    else return null;
+    return {...base,payoutMode:'fixed_per_hour',payoutHourlyRate:rate};
+  }
+  function studioAllocation(snapshot,fee){
+    const pool=snapshot.allocations.filter(a=>a.walletId!=='studio-pay-u1'&&!['Звукореж','Исполнитель'].includes(a.name));
+    const total=Number(snapshot.amount),part=Math.min(total,Math.max(0,money(fee)));
+    const weight=pool.reduce((n,a)=>n+Number(a.percent),0);
+    if(!weight&&part<total)pool.push({walletId:'studio-balance',name:'общак',percent:100});
+    let remaining=money(total-part);
+    const allocations=pool.map((a,i)=>{
+      const value=i===pool.length-1?remaining:Math.min(remaining,money((total-part)*a.percent/(weight||100)));
+      remaining=money(remaining-value);
+      return {...a,amount:value,percent:total?value/total*100:0};
+    });
+    if(part>0)allocations.push({walletId:'studio-pay-u1',name:'Звукореж · AE XL',amount:part,percent:part/total*100});
+    return {...snapshot,allocations};
+  }
   function calculateEmployeeEarning(b,e={},p=payoutDefaults){
-    const rule=b.earningSnapshot && b.earningSnapshot.employeeId===(e.id||b.employeeId)?b.earningSnapshot:earningRule(e,p);
+    const rule=b.earningSnapshot && b.earningSnapshot.employeeId===(e.id||b.employeeId)?b.earningSnapshot:studioRule(b)||earningRule(e,p);
     if(b.autoReason && b.status==='отменено')return 0;
     if(b.status==='отменено'?!rule.includeCancelled:rule.completedOnly&&b.status!=='завершено')return 0;
-    let value=rule.payoutMode==='fixed_per_hour'?durationHours(b)*rule.payoutHourlyRate:rule.payoutMode==='fixed_per_booking'?rule.payoutFixedAmount:Number(b.amount||0)*rule.payoutPercent/100;
+    let value=rule.payoutMode==='fixed_per_hour'?(rule.source==='studio-engineer'?Math.max(1,durationHours(b)):durationHours(b))*rule.payoutHourlyRate:rule.payoutMode==='fixed_per_booking'?rule.payoutFixedAmount:Number(b.amount||0)*rule.payoutPercent/100;
     if(rule.rounding)value=Math.round(value/rule.rounding)*rule.rounding;
     return money(Math.max(0,value));
   }
@@ -93,6 +119,6 @@
   function zonedParts(date,timezone){return Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));}
   function zonedDate(date,timezone){const p=zonedParts(date,timezone);return `${p.year}-${p.month}-${p.day}`;}
   function eventTimestamp(date,time,timezone){const target=Date.parse(`${date}T${time||'00:00'}:00Z`);if(!Number.isFinite(target))return NaN;let guess=target;for(let i=0;i<3;i++){const p=zonedParts(new Date(guess),timezone),wall=Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`);guess+=target-wall;}return guess;}
-  const api={generalDefaults,payoutDefaults,modes,migrate,validateGeneral,validatePayouts,employeeParams,validateEmployee,earningRule,calculateEmployeeEarning,validatePayout,validateDistribution,distributionSnapshot,zonedParts,zonedDate,eventTimestamp};
+  const api={studioRule,studioAllocation,generalDefaults,payoutDefaults,modes,migrate,validateGeneral,validatePayouts,employeeParams,validateEmployee,earningRule,calculateEmployeeEarning,validatePayout,validateDistribution,distributionSnapshot,zonedParts,zonedDate,eventTimestamp};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.KrugSettings=api;
 })(globalThis);

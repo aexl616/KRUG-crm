@@ -379,7 +379,7 @@ function normalizeLegacyState(nextState) {
   const services = serviceItems.map((service) => service.name);
   let users = (nextState.users || defaultState.users).map((user, index) => {
     const name = user.name === "Я" ? "AE XL" : user.name || `Сотрудник ${index + 1}`;
-    const position = name === "AE XL" ? "Владелец" : user.position || (user.role === "admin" ? "Администратор" : "Звукорежиссёр");
+    const position = name === "AE XL" ? "Владелец · Звукорежиссёр" : user.position || (user.role === "admin" ? "Администратор" : "Звукорежиссёр");
     const role = user.role === "manager" ? "manager" : name === "AE XL"
       ? "owner"
       : user.role === "owner" ? "owner"
@@ -754,8 +754,10 @@ function calculateEmployeeEarning(booking,employee) { return KrugSettings.calcul
 function captureSettingsSnapshots() {
   state.users=state.users.map(e=>({...e,...KrugSettings.employeeParams(e,state.settings.payouts)}));
   for(const e of state.users)if(!state.notificationSettings[e.id])state.notificationSettings[e.id]={offsets:{...generalSettings().reminderOffsets}};
-  for(const b of state.bookings){const e=state.users.find(e=>e.id===bookingEmployeeId(b)),p=state.settings.payouts;const eligible=b.status==='отменено'?p.includeCancelled:!p.completedOnly||b.status==='завершено';if(e&&!b.earningSnapshot&&eligible)b.earningSnapshot={...KrugSettings.earningRule(e,p),employeeId:e.id};}
-  for(const p of state.payments)if(!p.distributionSnapshot){const b=state.bookings.find(b=>b.id===p.bookingId),s=serviceById(b?.serviceId)||serviceByName(p.service);const category=/онлайн/i.test(p.service||'')?'online':b?.serviceCategoryId||s?.categoryId||'extra';p.distributionSnapshot=KrugSettings.distributionSnapshot(p.amount,category,state.settings.distribution);}
+  for(const b of state.bookings){const e=state.users.find(e=>e.id===bookingEmployeeId(b)),p=state.settings.payouts;const eligible=b.status==='отменено'?p.includeCancelled:!p.completedOnly||b.status==='завершено';if(e&&!b.earningSnapshot&&eligible)b.earningSnapshot=KrugSettings.studioRule(b)||{...KrugSettings.earningRule(e,p),employeeId:e.id};}
+  for(const p of state.payments)if(!p.distributionSnapshot){const b=state.bookings.find(b=>b.id===p.bookingId),s=serviceById(b?.serviceId)||serviceByName(p.service);const category=/онлайн/i.test(p.service||'')?'online':b?.serviceCategoryId||s?.categoryId||'extra';p.distributionSnapshot=KrugSettings.distributionSnapshot(p.amount,category,state.settings.distribution);
+    if(b&&KrugSettings.studioRule(b))p.distributionSnapshot=KrugSettings.studioAllocation(p.distributionSnapshot,calculateEmployeeEarning(b,studioEngineer()));
+  }
 }
 function confirmDestructive(message) { return !generalSettings().confirmDestructiveActions || confirm(message); }
 function confirmBookingPhrase(booking, phrase, message) {
@@ -1221,7 +1223,9 @@ function splitPayment(payment) {
   const snapshot=payment.distributionSnapshot;
   if(!snapshot)return splitLegacyPayment(payment);
   if(snapshot.legacy)return snapshot;
-  return {amount:snapshot.amount,wallets:Object.fromEntries(snapshot.allocations.map(a=>[a.name,a.amount])),outside:{},ruleKey:snapshot.categoryId,rule:{title:categoryLabel(snapshot.categoryId)}};
+  const salary=snapshot.allocations.find(a=>a.walletId==='studio-pay-u1');
+  const label=payment.saleKind==='remote'&&payment.saleStatus==='active'?'Резерв до сдачи · AE XL':'Звукореж · AE XL';
+  return {amount:snapshot.amount,wallets:Object.fromEntries(snapshot.allocations.filter(a=>a!==salary).map(a=>[a.name,a.amount])),outside:salary?{[label]:salary.amount}:{},ruleKey:snapshot.categoryId,rule:{title:categoryLabel(snapshot.categoryId)}};
 }
 function calculateBudget() {
   return state.payments.reduce(
@@ -1247,7 +1251,7 @@ function calculateBudget() {
 }
 
 function payoutTotalsFromBudget(budget = calculateBudget()) {
-  const owed = Object.values(budget.outside).reduce((sum, value) => sum + value, 0);
+  const owed = Object.entries(budget.outside).reduce((sum, [label,value]) => sum + (label.startsWith("Резерв до сдачи") ? 0 : value), 0);
   const activePayouts = (state.payouts || []).filter((payout) => payout.status !== "Отменено");
   const paid = activePayouts
     .filter((payout) => payout.status === "Выплачено")
@@ -2278,15 +2282,14 @@ function renderBookingMiniList(bookings) {
   `;
 }
 
-function activeEmployees() {
-  return state.users.filter((user) => user.active !== false);
+// Studio assignments are independent of who operates the CRM.
+function studioEngineer() {
+  return state.users.find(user => user.id === "u1" && user.active !== false);
 }
-
 function bookingEmployeeOptions(selectedName = "") {
-  if (currentRole() === "engineer") return [currentUser()].filter(Boolean);
-  const active = activeEmployees();
-  const selected = state.users.find((user) => user.name === selectedName);
-  return selected && selected.active === false ? [...active, selected] : active;
+  const engineer = studioEngineer();
+  const previous = state.users.find(user => user.name === selectedName);
+  return [engineer, previous && previous !== engineer ? previous : null].filter(Boolean);
 }
 
 function catalogGroups() {
@@ -2672,9 +2675,9 @@ function renderBookingModal() {
   const selectedCategoryId = service.categoryId || catalogGroups()[0]?.id || "";
   const visibleServices = catalogServices().filter(item => item.active !== false || item.id === service.id);
   if (booking.id && !visibleServices.some(item=>item.id===service.id)) visibleServices.unshift(service);
-  const filteredEmployee = currentRole() === "engineer" ? currentUser() : state.users.find((user) => user.id === calendarEmployeeFilter);
-  const defaultEmployee = filteredEmployee?.name || currentUser()?.name || activeEmployees()[0]?.name || "";
-  const employeeOptions = bookingEmployeeOptions(booking.employee || defaultEmployee);
+  const filteredEmployee = studioEngineer();
+  const defaultEmployee = filteredEmployee?.name || "";
+  const employeeOptions = bookingEmployeeOptions(booking.id ? booking.employee : "");
   const status = booking.status || generalSettings().defaultBookingStatus;
   const fieldLocks = serviceFieldLocks(service);
   const durationValue = booking.id ? booking.duration : service.duration || defaultDuration();
@@ -2746,7 +2749,7 @@ function renderBookingModal() {
           <div class="field">
             <label>Сотрудник</label>
             <select name="employeeId" class="${currentRole() === "engineer" ? "catalog-locked" : ""}" aria-readonly="${currentRole() === "engineer"}">${employeeOptions.map((user) => `<option value="${user.id}" ${((booking.employeeId || "") === user.id || (booking.employee || defaultEmployee) === user.name) ? "selected" : ""}>${user.name}${user.active === false ? " · неактивен" : ""}</option>`).join("")}</select>
-            ${currentRole() === "engineer" ? '<span class="field-note locked">Запись будет назначена на вас.</span>' : ""}
+            ${currentRole() === "engineer" ? '<span class="field-note locked">Звукорежиссёр — AE XL.</span>' : ""}
           </div>
           <div class="field">
             <label>Статус</label>
@@ -2953,8 +2956,8 @@ function renderBookingForm() {
   const fieldLocks = serviceFieldLocks(selectedServiceItem);
   const amountValue = booking.id ? booking.amount : selectedServiceItem.pricingType==='hourly' ? calculateHourlyServicePrice(selectedServiceItem,1).totalPrice : selectedServiceItem.price || '';
   const durationValue = booking.id ? booking.duration : selectedServiceItem.duration || defaultDuration();
-  const defaultUser = currentUser()?.name || state.users[0]?.name || "";
-  const employeeOptions = bookingEmployeeOptions(booking.employee || defaultUser);
+  const defaultUser = studioEngineer()?.name || "";
+  const employeeOptions = bookingEmployeeOptions(booking.id ? booking.employee : "");
 
   return `
     <section class="card section">
@@ -3010,7 +3013,7 @@ function renderBookingForm() {
         <div class="field">
           <label>Сотрудник</label>
           <select name="employeeId" class="${currentRole() === "engineer" ? "catalog-locked" : ""}" aria-readonly="${currentRole() === "engineer"}">${employeeOptions.map((user) => `<option value="${user.id}" ${((booking.employeeId || "") === user.id || (booking.employee || defaultUser) === user.name) ? "selected" : ""}>${user.name}${user.active === false ? " · неактивен" : ""}</option>`).join("")}</select>
-          ${currentRole() === "engineer" ? '<span class="field-note locked">Запись будет назначена на вас.</span>' : ""}
+          ${currentRole() === "engineer" ? '<span class="field-note locked">Звукорежиссёр — AE XL.</span>' : ""}
         </div>
         <div class="field">
           <label>Статус</label>
@@ -3039,7 +3042,7 @@ function renderPayments() {
   const historicalPayment = payment.id && selectedItem && !selectablePaymentServices.some(item=>item.id===selectedPaymentId);
   const priceRule = servicePriceRule(selectedService,serviceById(selectedPaymentId));
   const amountValue = payment.amount || priceRule.price || "";
-  const defaultUser = currentUser()?.name || state.users[0]?.name || "";
+  const defaultUser = studioEngineer()?.name || "";
   const selectedSoundEngineer = payment.soundEngineer || payment.employee || defaultUser;
   const selectedPerformer = payment.performer || payment.employee || defaultUser;
   const selectedBookingForPayment = payment.bookingId || "";
@@ -3115,7 +3118,7 @@ function renderPayments() {
           </div>
           <div class="field">
             <label>Звукореж</label>
-            <select name="soundEngineer">${state.users.map((user) => `<option ${selectedSoundEngineer === user.name ? "selected" : ""}>${user.name}</option>`).join("")}</select>
+            <select name="soundEngineer">${bookingEmployeeOptions(payment.id ? selectedSoundEngineer : "").map((user) => `<option ${selectedSoundEngineer === user.name ? "selected" : ""}>${user.name}</option>`).join("")}</select>
             <span class="field-note">Для записи, сведения и бита на студии.</span>
           </div>
           <div class="field">
@@ -3453,7 +3456,7 @@ function renderEmployeePayoutCard(stats, warnings = []) {
     <article class="employee-payout-card ${overpaid > 0 ? "has-warning" : ""}" style="--employee-color:${employee.color || "#ff6633"}">
       <div class="employee-payout-head">
         <span class="avatar">${initials(employee.name)}</span>
-        <div><h3>${employee.name}</h3><small>${employee.position || employee.role || "Сотрудник"}</small></div>
+        <div><h3>${employee.name}</h3><small>${employee.id==="u1"?"Владелец · Звукорежиссёр":employee.position || employee.role || "Сотрудник"}</small></div>
       </div>
       <p class="muted">Можно выдать сейчас <strong class="f-amount">${money(availableToPay)}</strong>За вычетом уже выданного и запланированного.</p>
       <details class="f-details"><summary>Как рассчитана сумма</summary><div class="employee-payout-values">
@@ -3911,7 +3914,7 @@ function renderEmployeeCard(user) {
         <span class="avatar employee-avatar" style="background:${user.color || "#ff6633"}">${initials(user.name)}</span>
         <div>
           <strong>${user.name}</strong>
-          <span>${user.position || "Сотрудник"} · ${user.active === false ? "неактивен" : "активен"}</span>
+          <span>${user.id==="u1"?"Владелец · Звукорежиссёр":user.position || "Сотрудник"} · ${user.active === false ? "неактивен" : "активен"}</span>
         </div>
       </div>
       <div class="form-grid">
@@ -3962,7 +3965,8 @@ function bookingFromForm(data) {
   const existing = state.bookings.find((booking) => booking.id === data.id);
   const service = serviceById(data.serviceId) || serviceByName(data.service) || {};
   const fieldLocks = serviceFieldLocks(service);
-  const forcedEngineer = currentRole() === "engineer" ? currentUser() : null;
+  const forcedEngineer = existing ? null : studioEngineer();
+  if (!existing && !forcedEngineer) throw Error("Профиль звукорежиссёра AE XL недоступен. Обновите список сотрудников.");
   const employee = forcedEngineer || state.users.find((user) => user.id === data.employeeId) || state.users.find((user) => user.name === data.employee) || {};
   const now = new Date().toISOString();
   const createdAt = existing?.createdAt || now;
@@ -4103,6 +4107,7 @@ function completeBooking(bookingId) {
   const existingPayment = state.payments.find((payment) => payment.id === booking.paymentId || payment.bookingId === booking.id);
   if (existingPayment) {
     const updatedPayment = { ...existingPayment, ...paymentFromBooking(booking), id: existingPayment.id };
+    if (existingPayment.amount!==booking.amount || existingPayment.serviceId!==booking.serviceId) delete updatedPayment.distributionSnapshot;
     state.payments = state.payments.map((payment) => (payment.id === existingPayment.id ? updatedPayment : payment));
     booking.paymentId = existingPayment.id;
   } else {
