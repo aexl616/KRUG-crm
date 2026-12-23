@@ -1059,7 +1059,7 @@ function renderSidebar() {
 
 function navButtons() {
   const items = [
-    ["dashboard", "Сегодня"],
+    ["dashboard", "Обзор"],
     ["calendar", "Календарь"],
     ["bookings", "Записи"],
     ["clients", "Клиенты"],
@@ -1111,7 +1111,7 @@ function renderTopbar() {
 
 function pageTitle() {
   return {
-    dashboard: "Сегодня",
+    dashboard: "Обзор",
     calendar: "Календарь",
     bookings: "Записи",
     payments: "Платежи",

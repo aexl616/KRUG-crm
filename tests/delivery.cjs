@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const src=fs.readFileSync(require.resolve('../sales.js'),'utf8');
+const item={saleKind:'remote',id:'r',amount:3500,saleStatus:'active',service:'Сведение',client:'Тест',legacyBooking:{},distributionSnapshot:{amount:3500,allocations:[]}};
+const state={payments:[item,{...item,id:'c',saleKind:'certificate'},{...item,id:'x',saleStatus:'cancelled'}],settings:{}};
+let saves=0;
+const ctx={state,document:{addEventListener(){}},KrugFinance:require('../finance-core.js'),allowed:()=>true,rows:()=>state.payments,todayKey:()=>'2026-12-23',render(){},saveState(){saves++},money:String,esc:String,formatDate:String};
+vm.runInNewContext(src.slice(src.indexOf('function deliverRemote'),src.indexOf('const sidebarBase')),ctx);
+assert.match(ctx.track('remote'),/data-deliver-remote="r"/);
+assert.doesNotMatch(ctx.track('certificate'),/data-deliver-remote/);
+for(const id of ['r','r','c','x'])ctx.deliverRemote(id);
+assert.equal(saves,1);
+assert.equal(state.payments.length,3);
+assert.equal(state.payments[0].amount,3500);
+assert.equal(state.payments[0].saleStatus,'done');
+assert.equal(state.payments[0].legacyBooking.status,'завершено');
+assert.equal(state.payments[0].deliveredOn,'2026-12-23');
+assert.doesNotMatch(ctx.track('remote'),/data-deliver-remote/);

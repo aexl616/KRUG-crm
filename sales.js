@@ -9,10 +9,31 @@ const allowed=()=>isManagerRole();
 const round=n=>Math.round(Number(n)*100)/100;
 const dateOffset=(base,days)=>{const d=new Date(base+'T12:00:00');d.setDate(d.getDate()+days);return Number.isFinite(+d)?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'):'';};
 const salesButton='<button class="btn secondary krug-create sale-sidebar-create" type="button" data-krug-sale="new"><span>＋</span> Продажа</button>';
+function deliverRemote(id){
+ if(!allowed())return;
+ const old=rows().find(p=>p.id===id&&p.saleKind==='remote'&&p.saleStatus==='active');
+ if(!old)return;
+ const order={...old,saleStatus:'done',deliveredOn:todayKey(),updatedAt:new Date().toISOString()};
+ if(old.legacyBooking)order.legacyBooking={...old.legacyBooking,status:'завершено'};
+ const done=KrugFinance.remoteSaleFinance(order,old,state.settings.distribution);
+ state.payments=rows().map(p=>p.id===id?done:p);
+ saveState();
+ render();
+}
+document.addEventListener('click',e=>{
+ const button=e.target.closest('[data-deliver-remote]');
+ if(!button)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ deliverRemote(button.dataset.deliverRemote);
+},true);
 function track(kind){
  const list=rows().filter(p=>p.saleKind===kind).sort((a,b)=>kind==='remote'?String(a.deadline).localeCompare(String(b.deadline)):String(b.date).localeCompare(String(a.date)));
  const open=list.filter(p=>!['done','cancelled'].includes(p.saleStatus)),done=list.filter(p=>p.saleStatus==='done'),cancelled=list.filter(p=>p.saleStatus==='cancelled');
- const draw=p=>`<button type="button" class="sale-row" data-krug-sale-edit="${esc(p.id)}"><span><strong>${esc(p.service)} · ${esc(p.client||(kind==='certificate'?'Заполнить позже':'Без клиента'))}</strong><small>${kind==='remote'?'Сдать '+esc(formatDate(p.deadline))+(p.employee?' · '+esc(p.employee):''):'№ '+esc(p.certificateCode||'—')+(p.certificateVisit?' · '+esc(formatDate(p.certificateVisit.date))+' '+esc(p.certificateVisit.time):'')}</small></span><span><strong>${money(p.orderAmount??p.amount)}</strong>${p.saleStatus==='cancelled'?'<small class="muted">Исключено из кассы · '+money(p.orderAmount??p.amount)+'</small>':''}<small class="${kind==='remote'&&!['done','cancelled'].includes(p.saleStatus)&&p.deadline<todayKey()?'sale-overdue':''}">${p.saleStatus==='cancelled'?'Отменён':p.saleStatus==='done'?(kind==='remote'?'Сдано':'Использован'):(kind==='remote'?(p.deadline<todayKey()?'Просрочено':'В работе'):'Активен')}</small></span></button>`;
+ const draw=p=>{
+ const row=`<button type="button" class="sale-row" data-krug-sale-edit="${esc(p.id)}"><span><strong>${esc(p.service)} · ${esc(p.client||(kind==='certificate'?'Заполнить позже':'Без клиента'))}</strong><small>${kind==='remote'?'Сдать '+esc(formatDate(p.deadline))+(p.employee?' · '+esc(p.employee):''):'№ '+esc(p.certificateCode||'—')+(p.certificateVisit?' · '+esc(formatDate(p.certificateVisit.date))+' '+esc(p.certificateVisit.time):'')}</small></span><span><strong>${money(p.orderAmount??p.amount)}</strong>${p.saleStatus==='cancelled'?'<small class="muted">Исключено из кассы · '+money(p.orderAmount??p.amount)+'</small>':''}<small class="${kind==='remote'&&!['done','cancelled'].includes(p.saleStatus)&&p.deadline<todayKey()?'sale-overdue':''}">${p.saleStatus==='cancelled'?'Отменён':p.saleStatus==='done'?(kind==='remote'?'Сдано':'Использован'):(kind==='remote'?(p.deadline<todayKey()?'Просрочено':'В работе'):'Активен')}</small></span></button>`;
+ if(kind!=='remote'||p.saleStatus!=='active')return row;
+ return `<div class="remote-open">${row}<button type="button" class="remote-deliver" data-deliver-remote="${esc(p.id)}" aria-label="Сдать заказ · ${esc(p.service)} · ${esc(p.client)}">Сдать</button></div>`;
+ };
  return `<section class="crm-clean-section sale-tracker"><div class="crm-section-head"><div><h2>${kind==='remote'?'Дистанционные заказы':'Сертификаты'}</h2><p>${open.length} ${kind==='remote'?'в работе':'активных'}</p></div></div>${open.map(draw).join('')||'<p class="muted">Пока нет активных.</p>'}${done.length?`<details class="sale-completed"><summary>${kind==='remote'?'Сданные':'Использованные'} · ${done.length}</summary>${done.map(draw).join('')}</details>`:''}${cancelled.length?`<details class="sale-completed"><summary>Отменённые · ${cancelled.length}</summary>${cancelled.map(draw).join('')}</details>`:''}</section>`;
 }
 const sidebarBase=renderSidebar;renderSidebar=function(){const html=sidebarBase();return allowed()?html.replace(/(<button[^>]*class="btn krug-create"[^>]*>[\s\S]*?<\/button>)/,'$1'+salesButton):html;};

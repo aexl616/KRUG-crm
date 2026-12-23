@@ -4,7 +4,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 
   const navPrimary = [
-    ['dashboard','Сегодня','●'],
+    ['dashboard','Обзор','●'],
     ['calendar','Расписание','▦'],
 
     ['clients','Клиенты','○']
