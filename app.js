@@ -223,9 +223,9 @@ let selectedStudioBlockId = null;
 let calendarMode = state.calendarSettings?.mode === "day" ? "day" : "week";
 let calendarDate = todayKey();
 let calendarWeekStart = weekStart(calendarDate);
-let calendarEmployeeFilter = state.calendarSettings?.employee || "";
-let calendarStatusFilter = state.calendarSettings?.status || "";
-let calendarServiceFilter = state.calendarSettings?.service || "";
+let calendarEmployeeFilter = "";
+let calendarStatusFilter = "";
+let calendarServiceFilter = "";
 let clientFilter = "";
 let clientStatusFilter = "";
 let clientTagFilter = "";
@@ -483,7 +483,9 @@ function normalizeLegacyState(nextState) {
       comment: client.comment || ""
     }];
   }));
-  [...payments, ...bookings].forEach((item) => {
+  // Only legacy imports without a client registry need profiles inferred from payments.
+  const profileSources = Array.isArray(nextState.clients) ? bookings : [...payments, ...bookings];
+  profileSources.forEach((item) => {
     const name = String(item.clientName || item.client || "").trim();
     if (!name) return;
     const previousEntry = [...clientMap.entries()].find(([, client]) =>
@@ -912,7 +914,7 @@ function knownClients() {
     }
   });
   state.payments.forEach((payment) => {
-    const client = upsertKnownClient(payment);
+    const client = clients.find(c => c.name.toLowerCase() === String(payment.client || "").trim().toLowerCase());
     if (!client) return;
     client.total += Number(payment.amount || 0);
     if (!payment.bookingId) client.visits += 1;
@@ -2494,53 +2496,6 @@ function calendarBookings() {
   return accessibleBookings().filter(calendarBookingMatches);
 }
 
-function renderCalendarFilters() {
-  const visibleEmployees = canOperateStudio() ? state.users : [currentUser()].filter(Boolean);
-  return `
-    <div class="calendar-filters">
-      <select id="calendarEmployeeFilter" aria-label="Сотрудник">
-        <option value="">Все сотрудники</option>
-        ${visibleEmployees.map((user) => `<option value="${user.id}" ${calendarEmployeeFilter === user.id ? "selected" : ""}>${user.name}</option>`).join("")}
-      </select>
-      <select id="calendarStatusFilter" aria-label="Статус">
-        <option value="">Все статусы</option>
-        ${bookingStatuses.map((status) => `<option value="${status}" ${calendarStatusFilter === status ? "selected" : ""}>${statusTitle(status)}</option>`).join("")}
-      </select>
-      <select id="calendarServiceFilter" aria-label="Услуга или категория">
-        <option value="">Все услуги</option>
-        ${catalogGroups().map((group) => `<option value="group:${group.id}" ${calendarServiceFilter === `group:${group.id}` ? "selected" : ""}>Категория · ${group.name}</option>`).join("")}
-        ${catalogServices().map((service) => `<option value="service:${service.id}" ${calendarServiceFilter === `service:${service.id}` ? "selected" : ""}>${service.name}</option>`).join("")}
-      </select>
-      ${(calendarEmployeeFilter || calendarStatusFilter || calendarServiceFilter) ? '<button class="btn secondary" type="button" data-action="clearCalendarFilters">Сбросить</button>' : ""}
-    </div>
-  `;
-}
-
-function renderDaySummary(day, bookings) {
-  const now = new Date();
-  const next = bookings.find((booking) => booking.status !== "отменено" && new Date(`${booking.date}T${booking.time}`) >= now);
-  const completedTotal = bookings.filter((booking) => booking.status === "завершено").reduce((sum, booking) => sum + Number(booking.amount || 0), 0);
-  return `
-    <div class="calendar-day-summary">
-      <article><span>Записей</span><strong>${bookings.length}</strong></article>
-      <article><span>Следующая</span><strong>${next ? `${next.time} · ${next.client}` : "нет"}</strong></article>
-      <article><span>Завершено</span><strong>${money(completedTotal)}</strong></article>
-      <article><span>Заявок</span><strong>${bookings.filter((booking) => booking.status === "заявка").length}</strong></article>
-      <article><span>Отмен</span><strong>${bookings.filter((booking) => booking.status === "отменено").length}</strong></article>
-      <article><span>Тех. блоков</span><strong>${(state.studioBlocks || []).filter((block) => block.date === day && isActiveStudioBlock(block)).length}</strong></article>
-    </div>
-  `;
-}
-
-function renderDayAvailability(day) {
-  return `
-    <section class="card section calendar-availability-summary">
-      <div class="section-head"><div><h3>Свободные окна</h3><p class="muted">Активные записи и технические блоки учитываются вместе.</p></div></div>
-      ${renderFreeWindows(day)}
-    </section>
-  `;
-}
-
 function renderCalendar() {
   const today = todayKey();
   calendarWeekStart = weekStart(calendarDate);
@@ -2571,13 +2526,6 @@ function renderCalendar() {
           ${canCreateBooking() ? '<button class="btn" data-action="openBookingModal">Добавить запись</button>' : ""}
           ${canOperateStudio() ? '<button class="btn secondary" data-action="openStudioBlockModal">Заблокировать время</button>' : ""}
         </div>
-      </div>
-      <div class="studio-options">
-        <details ${calendarEmployeeFilter || calendarStatusFilter || calendarServiceFilter?'open':''}><summary>Фильтры</summary>${renderCalendarFilters()}</details>
-        ${calendarMode==='day'?'<details><summary>Сводка и свободные окна</summary>':''}
-      ${calendarMode === "day" ? renderDaySummary(calendarDate, visibleBookings.filter((booking) => booking.date === calendarDate)) : ""}
-      ${calendarMode === "day" ? renderDayAvailability(calendarDate) : ""}
-      ${calendarMode==='day'?'</details>':''}
       </div>
       <div class="calendar-workspace">
         <section class="card calendar-grid" style="--calendar-days:${days.length};--calendar-hour-height:${CALENDAR_HOUR_HEIGHT*generalSettings().calendarSlotMinutes/60}px;--settings-slot-height:${CALENDAR_HOUR_HEIGHT*generalSettings().calendarSlotMinutes/60}px">
@@ -4440,32 +4388,6 @@ function bindViewEvents() {
       saveCalendarSettings();
       render();
     });
-  });
-
-  document.querySelector("#calendarEmployeeFilter")?.addEventListener("change", (event) => {
-    calendarEmployeeFilter = event.target.value;
-    saveCalendarSettings();
-    render();
-  });
-
-  document.querySelector("#calendarStatusFilter")?.addEventListener("change", (event) => {
-    calendarStatusFilter = event.target.value;
-    saveCalendarSettings();
-    render();
-  });
-
-  document.querySelector("#calendarServiceFilter")?.addEventListener("change", (event) => {
-    calendarServiceFilter = event.target.value;
-    saveCalendarSettings();
-    render();
-  });
-
-  document.querySelector("[data-action='clearCalendarFilters']")?.addEventListener("click", () => {
-    calendarEmployeeFilter = "";
-    calendarStatusFilter = "";
-    calendarServiceFilter = "";
-    saveCalendarSettings();
-    render();
   });
 
   document.querySelector("[data-action='openStudioBlockModal']")?.addEventListener("click", () => {

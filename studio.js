@@ -119,7 +119,10 @@ function studioTabs(){
         if(title)fold(f,title.textContent);
       });
     }
-    if(view==='bookings')fold($('.crm-filterbar'),'Поиск и фильтры',Boolean(bookingSearchFilter||bookingDateFilter||bookingStatusFilter||bookingEmployeeFilter||bookingServiceFilter));
+    if(view==='bookings')$('[data-all-sessions]')?.addEventListener('click',()=>{
+      bookingDateFilter=bookingStatusFilter=bookingEmployeeFilter=bookingServiceFilter=bookingSearchFilter='';
+      render();
+    });
     if(view==='payouts'){
       const history=$('.payouts-page>section:last-child');
       if(history&&!payoutEmployeeFilter)fold(history,'История выплат');
