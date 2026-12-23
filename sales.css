@@ -86,3 +86,9 @@
 .calendar-booking strong.tip-heading>span{display:block!important;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:inherit;color:inherit}
 .calendar-booking .schedule-tip{flex:none;white-space:nowrap;font-size:11px}
 .booking-tip-fields .schedule-tip:not(:empty){display:block;margin-top:10px;font-size:14px}
+.payment-breakdown{display:grid;gap:3px;text-align:left;font-variant-numeric:tabular-nums}
+.payment-breakdown>span{font-size:12px;color:#b5bac1}
+.payment-breakdown>span:nth-child(2){color:#ff995f}
+.payment-breakdown>strong{font-size:14px;color:#fff}
+#paymentForm [data-payment-tip][hidden]{display:none}
+#paymentForm [data-payment-tip]:not([hidden]){padding:10px 14px;background:#202123;border-radius:10px}

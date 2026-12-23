@@ -30,9 +30,43 @@ const clientDetail=renderClientDetail;renderClientDetail=function(v){const c=fin
  if(meta)html=html.replace(/<label>Статус<select name="status">[\s\S]*?<\/select><\/label>/,'<div class="field"><label>Автоматический статус</label><strong>'+esc(meta.status)+'</strong><span class="field-note">По завершённым визитам.</span></div>');
  if(meta&&allowed())html=html.replace('<div class="krug-client-summary">','<div class="krug-client-summary"><div><span>Визитов за 90 дней</span><strong>'+meta.days90+'</strong></div><div><span>Средний чек за 90 дней</span><strong>'+money(meta.averageCheck)+'</strong></div>');
  return allowed()&&c?html.replace('<div class="krug-client-summary">','<div class="krug-client-summary"><div><span>Бонусы</span><strong>'+Number(c.loyaltyBalance||0).toLocaleString('ru-RU')+'</strong></div>'):html;};
-const pay=renderPayments;renderPayments=function(){let html=pay();return html;};
+function paidTip(id){
+ return id&&allowed()?rows().find(t=>t.tipBookingId===id&&t.salePaid!==false&&t.saleStatus!=='cancelled'&&Number(t.amount)>0):null;
+}
+function paymentBreakdown(base,tip){
+ return `<span class="payment-breakdown"><span>Услуга ${money(base)}</span><span>Чаевые +${money(tip.amount)}</span><strong>Итого ${money(KrugFinance.amount(Number(base)+Number(tip.amount)))}</strong></span>`;
+}
+const pay=renderPayments;
+renderPayments=function(){
+ const html=pay(),payment=rows().find(p=>p.id===editingPaymentId),tip=paidTip(payment?.bookingId);
+ if(!allowed())return html;
+ const marker='<form id="paymentForm" class="form-grid">';
+ return html.replace(marker,marker+`<div class="field full" data-payment-tip ${tip?'':'hidden'}>${tip?paymentBreakdown(payment.amount,tip):''}</div>`);
+};
+function refreshPaymentTip(e){
+ const form=e.target.form;
+ if(form?.id!=='paymentForm')return;
+ const box=form.querySelector('[data-payment-tip]');
+ if(!box)return;
+ const tip=paidTip(form.elements.bookingId.value);
+ box.hidden=!tip;
+ box.innerHTML=tip?paymentBreakdown(form.elements.amount.value||0,tip):'';
+}
+document.addEventListener('input',refreshPaymentTip);
+document.addEventListener('change',refreshPaymentTip);
 const paymentFilter=filteredPayments;filteredPayments=function(){return paymentFilter().filter(p=>p.salePaid!==false);};
-const payRow=renderPaymentRow;renderPaymentRow=function(p){let html=payRow(p);if(p.tipBookingId)return html.replace(/data-edit="[^"]*"/g,'data-open-booking="'+esc(p.tipBookingId)+'"').replace(/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g,'');return p.saleKind?html.replace(/data-edit="[^"]*"/g,'data-krug-sale-edit="'+esc(p.id)+'"').replace(p.saleKind==='remote'?/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g:/$^/g,''):html;};
+const payRow=renderPaymentRow;renderPaymentRow=function(p,index,visible){
+ let html=payRow(p);
+ const tip=paidTip(p.bookingId);
+ if(tip&&paymentForBooking(p.bookingId)?.id===p.id){
+  return html.replace('<td><strong>'+money(Number(p.amount))+'</strong></td>','<td>'+paymentBreakdown(p.amount,tip)+'</td>');
+ }
+ if(p.tipBookingId){
+  const linked=paymentForBooking(p.tipBookingId);
+  if(linked?.bookingId===p.tipBookingId&&visible?.includes(linked)&&paidTip(p.tipBookingId)?.id===p.id)return '';
+  return html.replace('ручной доход','Чаевые за запись').replace(/data-edit="[^"]*"/g,'data-open-booking="'+esc(p.tipBookingId)+'"').replace(/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g,'');
+ }
+ return p.saleKind?html.replace(/data-edit="[^"]*"/g,'data-krug-sale-edit="'+esc(p.id)+'"').replace(p.saleKind==='remote'?/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g:/$^/g,''):html;};
 function tipText(total,pct){
  const {studio,employee}=KrugFinance.tipSplit(total,pct);
  return `Студии ${money(studio)} · Сотруднику ${money(employee)}`;
@@ -55,6 +89,10 @@ renderBookingDetailsPanel=function(){
  if(!allowed()||selectedStudioBlockId)return html;
  const b=state.bookings.find(item=>item.id===selectedBookingId),badge=tipBadge(b);
  const marker='<div class="krug-booking-facts">';
+ const tip=paidTip(b?.id),payment=tip&&paymentForBooking(b.id);
+ if(payment&&html.includes('data-open-payment="'+payment.id+'"')){
+  return html.replace('data-open-payment="'+payment.id+'">'+money(payment.amount)+'</button>',`data-open-payment="${payment.id}">${paymentBreakdown(payment.amount,tip)}</button><small class="schedule-tip">${tipText(tip.amount,tip.tipPercent)}</small>`);
+ }
  return badge?html.replace(marker,marker+`<div class="full">${badge}<strong>${tipText(b.bookingTip.amount,b.bookingTip.employeePercent)}</strong></div>`):html;
 };
 const listBase=renderBookings;

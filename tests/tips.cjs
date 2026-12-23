@@ -14,7 +14,7 @@ for(const pct of [0,20,99,100]){
  assert.equal(s.employeeEarned,pct*10);
  assert.deepEqual(p.distributionSnapshot.allocations.map(a=>a.amount),pct===100?[]:[s.revenue*.75,s.revenue*.25]);
 }
-const ctx={KrugFinance:F,allowed:()=>true,esc:String,money:String,selectedStudioBlockId:null,selectedBookingId:booking.id,state:{bookings:[booking],settings:{distribution},payments:[]},renderBookingCard:()=>'</span><span class="crm-booking-service">',renderBookingDetailsPanel:()=>'<div class="krug-booking-facts">',renderCalendarBooking:()=>'<strong>Имя</strong>'};
+const ctx={paidTip:()=>null,KrugFinance:F,allowed:()=>true,esc:String,money:String,selectedStudioBlockId:null,selectedBookingId:booking.id,state:{bookings:[booking],settings:{distribution},payments:[]},renderBookingCard:()=>'</span><span class="crm-booking-service">',renderBookingDetailsPanel:()=>'<div class="krug-booking-facts">',renderCalendarBooking:()=>'<strong>Имя</strong>'};
 ctx.rows=()=>ctx.state.payments;
 const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 vm.runInNewContext(section('function tipText','const listBase')+section('const cal=renderCalendarBooking;','// Filter only')+section('function syncBookingTipPayments','const saleSave'),ctx);
@@ -30,3 +30,16 @@ booking.status='отменено';
 ctx.syncBookingTipPayments();
 assert.equal(ctx.state.payments.length,0);
 assert.doesNotMatch(ctx.renderBookingCard(booking),/Чаевые/);
+const service={id:'p',bookingId:booking.id,amount:1200};
+const gratuity={id:'t',tipBookingId:booking.id,amount:300,tipPercent:20};
+ctx.state.payments=[service,gratuity];
+Object.assign(ctx,{document:{addEventListener(){}},editingPaymentId:'p',paymentForBooking:()=>service,
+ renderPayments:()=>'<form id="paymentForm" class="form-grid">',
+ filteredPayments:ctx.rows,renderPaymentRow:p=>'<td><strong>'+p.amount+'</strong></td>'});
+vm.runInNewContext(section('function paidTip','function tipText'),ctx);
+const table=ctx.rows().map(ctx.renderPaymentRow).join('');
+assert.match(table,/Услуга 1200.*Чаевые \+300.*Итого 1500/);
+assert.equal((table.match(/<td>/g)||[]).length,1);
+assert.match(ctx.renderPayments(),/Итого 1500/);
+assert.match([gratuity].map(ctx.renderPaymentRow).join(''),/300/);
+assert.equal(service.amount,1200);
