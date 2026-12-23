@@ -33,11 +33,38 @@ const clientDetail=renderClientDetail;renderClientDetail=function(v){const c=fin
 const pay=renderPayments;renderPayments=function(){let html=pay();return html;};
 const paymentFilter=filteredPayments;filteredPayments=function(){return paymentFilter().filter(p=>p.salePaid!==false);};
 const payRow=renderPaymentRow;renderPaymentRow=function(p){let html=payRow(p);if(p.tipBookingId)return html.replace(/data-edit="[^"]*"/g,'data-open-booking="'+esc(p.tipBookingId)+'"').replace(/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g,'');return p.saleKind?html.replace(/data-edit="[^"]*"/g,'data-krug-sale-edit="'+esc(p.id)+'"').replace(p.saleKind==='remote'?/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g:/$^/g,''):html;};
+function tipText(total,pct){
+ const {studio,employee}=KrugFinance.tipSplit(total,pct);
+ return `Студии ${money(studio)} · Сотруднику ${money(employee)}`;
+}
+function tipBadge(b,compact=false){
+ const t=b?.bookingTip;
+ if(!allowed()||!(t?.amount>0)||['отменено','не пришел','не пришёл'].includes(b.status))return '';
+ const label=`Чаевые +${money(t.amount)}${b.status==='завершено'?'':' при завершении'}`;
+ const title=esc(label+' · '+tipText(t.amount,t.employeePercent));
+ return `<small class="schedule-tip" title="${title}" aria-label="${title}">${compact?'+'+money(t.amount):label}</small>`;
+}
+const tipCardBase=renderBookingCard;
+renderBookingCard=function(b){
+ const marker='</span><span class="crm-booking-service">';
+ return tipCardBase(b).replace(marker,tipBadge(b)+marker);
+};
+const tipDetailsBase=renderBookingDetailsPanel;
+renderBookingDetailsPanel=function(){
+ const html=tipDetailsBase();
+ if(!allowed()||selectedStudioBlockId)return html;
+ const b=state.bookings.find(item=>item.id===selectedBookingId),badge=tipBadge(b);
+ const marker='<div class="krug-booking-facts">';
+ return badge?html.replace(marker,marker+`<div class="full">${badge}<strong>${tipText(b.bookingTip.amount,b.bookingTip.employeePercent)}</strong></div>`):html;
+};
 const listBase=renderBookings;
 renderBookings=function(){let html=listBase(), bookings=filteredBookings(), done=bookings.filter(b=>b.status==='завершено'), active=bookings.filter(b=>b.status!=='завершено');if(!done.length)return html;
  const old=bookings.map(renderBookingCard).join('');const replacement=active.map(renderBookingCard).join('')+`<details class="sale-completed booking-completed" ${bookingStatusFilter==='завершено'?'open':''}><summary>Завершённые · ${done.length}</summary>${done.slice().sort((a,b)=>studioTimestamp(b.date,b.time)-studioTimestamp(a.date,a.time)).map(renderBookingCard).join('')}</details>`;return html.replace(old,replacement);};
 const oldFiltered=filteredBookings;filteredBookings=function(){const now=Date.now();return oldFiltered().sort((a,b)=>{const x=+new Date(a.date+'T'+a.time),y=+new Date(b.date+'T'+b.time);return (x>=now?0:1)-(y>=now?0:1)||(x>=now?x-y:y-x);});};
-const cal=renderCalendarBooking;renderCalendarBooking=function(b){const html=cal(b);if(!allowed()||!b.clientId)return html;const purchased=rows().filter(p=>p.saleKind==='remote'&&p.saleStatus!=='cancelled'&&p.clientId===b.clientId&&(p.orderDate||p.date)===b.date);return purchased.length?html.replace('</article>',`<span class="sale-cal-tag" title="${esc(purchased.map(p=>p.service).join(', '))}">↗ ${esc(purchased.map(p=>p.service).join(', '))}</span></article>`):html;};
+const cal=renderCalendarBooking;renderCalendarBooking=function(b){let html=cal(b);
+ const badge=tipBadge(b,true);
+ if(badge)html=html.replace('<strong>','<strong class="tip-heading"><span>').replace('</strong>','</span>'+badge+'</strong>');
+ if(!allowed()||!b.clientId)return html;const purchased=rows().filter(p=>p.saleKind==='remote'&&p.saleStatus!=='cancelled'&&p.clientId===b.clientId&&(p.orderDate||p.date)===b.date);return purchased.length?html.replace('</article>',`<span class="sale-cal-tag" title="${esc(purchased.map(p=>p.service).join(', '))}">↗ ${esc(purchased.map(p=>p.service).join(', '))}</span></article>`):html;};
 // Filter only booking selectors, not payment or settings catalogs.
 const allCatalog=catalogServices,allGroups=catalogGroups;
 function bookingOnly(fn){return function(...args){const services=allCatalog();const existing=state.bookings.find(b=>b.id===editingBookingId);const filtered=services.filter(s=>!remote(s)||s.id===existing?.serviceId);catalogServices=()=>filtered;catalogGroups=()=>allGroups().filter(g=>filtered.some(s=>s.categoryId===g.id));try{return fn.apply(this,args);}finally{catalogServices=allCatalog;catalogGroups=allGroups;}};}
@@ -48,11 +75,22 @@ function withTipForm(fn){return function(...args){
  if(!allowed()||args[0]?.saleKind==='remote')return html;
  const old=state.bookings.find(b=>b.id===editingBookingId)?.bookingTip||{};
  const pct=Number(old.employeePercent||0),mode=pct===100?'employee':pct>0?'custom':'studio';
- const fields=`<details class="field full booking-tip-fields" ${Number(old.amount)>0?'open':''}><summary>Чаевые${Number(old.amount)>0?' · '+money(old.amount):' (необязательно)'}</summary><div class="booking-tip-grid"><label>Сумма, ₽<input name="bookingTipAmount" type="number" min="0" max="1000000" step="0.01" value="${Number(old.amount)||0}"></label><label>Распределение<select name="bookingTipMode"><option value="studio" ${mode==='studio'?'selected':''}>100% студии</option><option value="employee" ${mode==='employee'?'selected':''}>100% сотруднику</option><option value="custom" ${mode==='custom'?'selected':''}>Свой процент</option></select></label><label data-tip-custom ${mode==='custom'?'':'hidden'}>Сотруднику, %<input name="bookingTipPercent" type="number" min="0" max="100" step="1" value="${pct}"></label></div><p class="muted">Учитываются при завершении записи, отдельно от стоимости услуги и бонусов.</p></details>`;
+ const fields=`<details class="field full booking-tip-fields" ${Number(old.amount)>0?'open':''}><summary>Чаевые${Number(old.amount)>0?' · '+money(old.amount):' (необязательно)'}</summary><div class="booking-tip-grid"><label>Сумма, ₽<input name="bookingTipAmount" type="number" min="0" max="1000000" step="0.01" value="${Number(old.amount)||0}"></label><label>Распределение<select name="bookingTipMode"><option value="studio" ${mode==='studio'?'selected':''}>100% студии</option><option value="employee" ${mode==='employee'?'selected':''}>100% сотруднику</option><option value="custom" ${mode==='custom'?'selected':''}>Свой процент</option></select></label><label data-tip-custom ${mode==='custom'?'':'hidden'}>Сотруднику, %<input name="bookingTipPercent" type="number" min="0" max="100" step="1" value="${pct}"></label></div><output class="schedule-tip" data-tip-preview>${old.amount>0?tipText(old.amount,pct):''}</output><p class="muted">При завершении записи доля студии поступит в копилки. На бонусы чаевые не влияют.</p></details>`;
  return html.replace(/(<div class="field full">\s*<label>Комментарий<\/label>)/,fields+'$1');
 };}
 renderBookingModal=withTipForm(bookingOnly(renderBookingModal));renderBookingForm=withTipForm(bookingOnly(renderBookingForm));
 document.addEventListener('change',e=>{if(e.target.name==='bookingTipMode'){const label=e.target.form?.querySelector('[data-tip-custom]');if(label)label.hidden=e.target.value!=='custom';}},true);
+function previewTip(e){
+ const f=e.target.closest?.('.booking-tip-fields');
+ if(!f)return;
+ const value=name=>f.querySelector('[name="bookingTip'+name+'"]').value;
+ const mode=value('Mode'),pct=mode==='employee'?100:mode==='custom'?Number(value('Percent')):0;
+ const total=Number(value('Amount'));
+ f.querySelector('[data-tip-preview]').textContent=total>0&&pct>=0&&pct<=100?tipText(total,pct):'';
+ f.querySelector('summary').textContent=total>0?'Чаевые · '+money(total):'Чаевые (необязательно)';
+}
+document.addEventListener('input',previewTip,true);
+document.addEventListener('change',previewTip,true);
 function syncBookingTipPayments(){
  if(!allowed())return;
  for(const b of state.bookings||[]){
@@ -75,9 +113,9 @@ const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=servic
  if(allowed()&&data.bookingTipAmount!==undefined){
  const amt=round(data.bookingTipAmount||0),percent=data.bookingTipMode==='employee'?100:data.bookingTipMode==='custom'?Number(data.bookingTipPercent):0;
  if(!Number.isFinite(amt)||amt<0||amt>1000000||!Number.isInteger(percent)||percent<0||percent>100||amt>0&&percent>0&&!result.employeeId)throw Error('Проверьте сумму чаевых и процент сотрудника.');
- const employee=round(amt*percent/100),studio=round(amt-employee);
+ const {studio}=KrugFinance.tipSplit(amt,percent);
  const oldTip=old?.bookingTip;
- result.bookingTip={amount:amt,employeePercent:percent,distributionSnapshot:oldTip?.distributionSnapshot&&Number(oldTip.amount)===amt&&Number(oldTip.employeePercent)===percent?oldTip.distributionSnapshot:KrugSettings.distributionSnapshot(studio,'extra',state.settings.distribution)};
+ result.bookingTip={amount:amt,employeePercent:percent,distributionSnapshot:oldTip?.distributionSnapshot&&Number(oldTip.amount)===amt&&Number(oldTip.employeePercent)===percent&&old.serviceCategoryId===result.serviceCategoryId&&Number(oldTip.distributionSnapshot.amount)===studio?oldTip.distributionSnapshot:KrugFinance.tipAllocation(result,studio,state.settings.distribution)};
  }
  return result;};
 document.addEventListener('change',e=>{const el=e.target;if(!el.matches('#bookingCategorySelect,#categorySelect')||!el.closest('#bookingModalForm,#bookingForm'))return;e.stopImmediatePropagation();const form=el.form,select=form.elements.serviceId,options=allCatalog().filter(s=>s.active!==false&&!remote(s)&&s.categoryId===el.value);select.innerHTML=options.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');if(options[0]){applyBookingServiceFields(options[0],form);if(typeof updateBookingConflictWarning==='function')updateBookingConflictWarning();}},true);

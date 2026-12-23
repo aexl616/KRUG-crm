@@ -33,9 +33,19 @@
     }
     return {status,completed:visits.length,days90,days60,averageCheck:amount(avg),daysSinceLast:inactive,lastVisit:last||''};
   }
+  function tipSplit(total,pct){
+    const cents=Math.round(Number(total)*100), employee=Math.round(cents*Number(pct)/100);
+    return {employee:employee/100,studio:(cents-employee)/100};
+  }
+  function tipAllocation(b,studio,distribution){
+    const category=b.serviceCategoryId||'extra';
+    if(!studio)return {version:1,categoryId:category,amount:0,allocations:[]};
+    // The employee share has already been reserved outside the studio wallets.
+    return Settings.studioAllocation(Settings.distributionSnapshot(studio,category,distribution),0);
+  }
   function bookingTipPayment(b,previous,distribution){
-    const t=b.bookingTip,total=amount(t.amount),pct=Number(t.employeePercent),employee=amount(total*pct/100),studio=amount(total-employee);
-    return {...previous,id:previous?.id||'booking-tip-'+b.id,tipBookingId:b.id,bookingId:'',date:b.date,clientId:b.clientId||'',client:b.client||b.clientName||'',service:'Чаевые',amount:total,method:'По записи',employeeId:b.employeeId||'',employee:b.employee||b.employeeName||'',saleKind:'tip',saleStatus:'done',salePaid:true,tipPercent:pct,tipEmployee:employee,tipStudio:studio,distributionSnapshot:t.distributionSnapshot||Settings.distributionSnapshot(studio,'extra',distribution)};
+    const t=b.bookingTip,total=amount(t.amount),pct=Number(t.employeePercent),{employee,studio}=tipSplit(total,pct);
+    return {...previous,id:previous?.id||'booking-tip-'+b.id,tipBookingId:b.id,bookingId:'',date:b.date,clientId:b.clientId||'',client:b.client||b.clientName||'',service:'Чаевые',amount:total,method:'По записи',employeeId:b.employeeId||'',employee:b.employee||b.employeeName||'',saleKind:'tip',saleStatus:'done',salePaid:true,tipPercent:pct,tipEmployee:employee,tipStudio:studio,distributionSnapshot:t.distributionSnapshot||tipAllocation(b,studio,distribution)};
   }
   const key = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const dateValue = d => String(d || '').slice(0,10);
@@ -148,7 +158,7 @@
     if(limit>0 && monthActualExpenses>limit)add('expense_limit','critical','Превышен лимит расходов месяца','','',amount(monthActualExpenses-limit),month.start.slice(0,7));
     const health=warnings.some(w=>w.severity==='critical') || freeCashAfterObligations<0 ? 'Риск' : (limit>0&&monthActualExpenses>limit*.8)||employeeOutstanding>Math.max(0,cashBalanceAsOf)||warnings.some(w=>w.severity==='warning') ? 'Внимание':'Хорошо';
     const serviceRevenue=rank(completed,b=>b.serviceName || b.service || 'Без услуги'),clientRevenue=rank(completed,b=>b.clientName || b.client || 'Без клиента');
-    return {period:range,asOf:end,revenue,cashIn,unpaidRevenue:sum(completed,unpaid),receivedForCompleted:sum(completed,b=>Math.min(amount(b.amount),received(b))),expenses:expenseTotal,payoutsPaid,employeeEarned:sum(earningBookings(data).filter(b=>inside(b.date)),b=>earning(data,b))+sum(actualPayments.filter(p=>p.saleKind==='tip'),p=>p.tipEmployee),employeeOutstanding,plannedPayouts,netCash,openingCash:amount(cashBalanceAsOf-netCash),cashBalanceAsOf,obligationsReserve,freeCashAfterObligations,averageCheck:completed.length?amount(sum(completed)/completed.length):0,completedBookings:completed.length,employees,forecastRevenue,forecastExpenses,forecastPayouts,forecastFreeCash,forecastMonth:month,forecastReceivables:currentUnpaid,forecastFutureCash:futureCash,projectedExpenses,plan:{revenueTarget:target,revenueActual:monthActualRevenue,revenuePercent:target?Math.round(monthActualRevenue/target*100):null,revenueRemaining:Math.max(0,amount(target-monthActualRevenue)),expenseLimit:limit,expenseActual:monthActualExpenses,expenseRemaining:limit?amount(limit-monthActualExpenses):null},expenseCategories:rank(actualExpenses,e=>e.category || 'Прочее'),largestExpense:[...actualExpenses].sort((a,b)=>b.amount-a.amount)[0] || null,serviceRevenue,employeeRevenue:rank(completed,b=>(data.users || []).find(u=>u.id===employeeId(data,b))?.name || 'Без сотрудника'),topService:serviceRevenue[0] || null,topClient:clientRevenue[0] || null,warnings,health};
+    return {period:range,asOf:end,revenue,cashIn,studioTips:sum(actualPayments.filter(p=>p.saleKind==='tip'),saleRevenue),unpaidRevenue:sum(completed,unpaid),receivedForCompleted:sum(completed,b=>Math.min(amount(b.amount),received(b))),expenses:expenseTotal,payoutsPaid,employeeEarned:sum(earningBookings(data).filter(b=>inside(b.date)),b=>earning(data,b))+sum(actualPayments.filter(p=>p.saleKind==='tip'),p=>p.tipEmployee),employeeOutstanding,plannedPayouts,netCash,openingCash:amount(cashBalanceAsOf-netCash),cashBalanceAsOf,obligationsReserve,freeCashAfterObligations,averageCheck:completed.length?amount(sum(completed)/completed.length):0,completedBookings:completed.length,employees,forecastRevenue,forecastExpenses,forecastPayouts,forecastFreeCash,forecastMonth:month,forecastReceivables:currentUnpaid,forecastFutureCash:futureCash,projectedExpenses,plan:{revenueTarget:target,revenueActual:monthActualRevenue,revenuePercent:target?Math.round(monthActualRevenue/target*100):null,revenueRemaining:Math.max(0,amount(target-monthActualRevenue)),expenseLimit:limit,expenseActual:monthActualExpenses,expenseRemaining:limit?amount(limit-monthActualExpenses):null},expenseCategories:rank(actualExpenses,e=>e.category || 'Прочее'),largestExpense:[...actualExpenses].sort((a,b)=>b.amount-a.amount)[0] || null,serviceRevenue,employeeRevenue:rank(completed,b=>(data.users || []).find(u=>u.id===employeeId(data,b))?.name || 'Без сотрудника'),topService:serviceRevenue[0] || null,topClient:clientRevenue[0] || null,warnings,health};
   }
   // The same date fields and paid-status rules as the cash KPIs.
   function monthFlow(data,range,asOf) {
@@ -182,6 +192,6 @@
     const previous=build(prev,count);
     return {days,total,count,previous,delta:amount(days[count-1].net-previous[count-1].net)};
   }
-  const api={classifyClient,bookingTipPayment,remoteSaleFinance,monthFlow,categories,periods,periodRange,validDate,migrate,stats,employeeRows,amount,key,sum};
+  const api={tipSplit,tipAllocation,classifyClient,bookingTipPayment,remoteSaleFinance,monthFlow,categories,periods,periodRange,validDate,migrate,stats,employeeRows,amount,key,sum};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.KrugFinance=api;
 })(globalThis);

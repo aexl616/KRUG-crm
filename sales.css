@@ -80,3 +80,9 @@
  .sale-amount input{font-size:19px}
  .sale-note{font-size:10px;margin-top:6px}
 }
+
+.crm-booking-client .schedule-tip,.krug-booking-facts .schedule-tip,.booking-tip-fields .schedule-tip,.calendar-booking .schedule-tip{color:#ff995f!important;font-weight:650;font-size:12px}
+.calendar-booking strong.tip-heading{display:flex!important;align-items:center;gap:4px}
+.calendar-booking strong.tip-heading>span{display:block!important;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:inherit;color:inherit}
+.calendar-booking .schedule-tip{flex:none;white-space:nowrap;font-size:11px}
+.booking-tip-fields .schedule-tip:not(:empty){display:block;margin-top:10px;font-size:14px}
