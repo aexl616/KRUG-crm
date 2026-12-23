@@ -13,6 +13,7 @@ function deliverRemote(id){
  if(!allowed())return;
  const old=rows().find(p=>p.id===id&&p.saleKind==='remote'&&p.saleStatus==='active');
  if(!old)return;
+ if(!confirm(`Сдать заказ «${old.service}» для клиента ${old.client||'без имени'} на ${money(old.orderAmount??old.amount)}?\n\nЗаказ перейдёт в «Сданные», исполнителю начислится зарплата.`))return;
  const order={...old,saleStatus:'done',deliveredOn:todayKey(),updatedAt:new Date().toISOString()};
  if(old.legacyBooking)order.legacyBooking={...old.legacyBooking,status:'завершено'};
  const done=KrugFinance.remoteSaleFinance(order,old,state.settings.distribution);

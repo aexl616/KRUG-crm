@@ -7,7 +7,17 @@ const ctx={state,document:{addEventListener(){}},KrugFinance:require('../finance
 vm.runInNewContext(src.slice(src.indexOf('function deliverRemote'),src.indexOf('const sidebarBase')),ctx);
 assert.match(ctx.track('remote'),/data-deliver-remote="r"/);
 assert.doesNotMatch(ctx.track('certificate'),/data-deliver-remote/);
+let prompts=0;
+ctx.confirm=message=>{
+ assert.match(message,/Сведение.*Тест.*3500/);
+ return ++prompts===2;
+};
+ctx.deliverRemote('r');
+assert.equal(saves,0);
+assert.equal(state.payments[0].saleStatus,'active');
+assert.equal(state.payments[0].deliveredOn,undefined);
 for(const id of ['r','r','c','x'])ctx.deliverRemote(id);
+assert.equal(prompts,2);
 assert.equal(saves,1);
 assert.equal(state.payments.length,3);
 assert.equal(state.payments[0].amount,3500);
