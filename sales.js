@@ -3,6 +3,7 @@
 'use strict';
 const esc=escapeSettingsText;
 const remote=s=>!!s && !/на студии|очно|аренд|запис|час работы/i.test(s.name||'') && (s.deliveryMode==='remote'||/онлайн|online|дистанц|удал[её]н/i.test(s.name||'')||s.categoryId==='design'||/день|дн[ея]|сут|недел/i.test(s.duration||'')||['svc-mixing','svc-mastering','svc-podcast-mix','svc-ghost'].includes(s.id));
+const arrangementMinimum=s=>s?.id==='svc-arrangement'||/^аранжировка$/i.test(s?.name?.trim()||'')?4000:0;
 const saleServices=()=>catalogServices().filter(s=>s.active!==false&&remote(s));
 const rows=()=>state.payments||[];
 const allowed=()=>isManagerRole();
@@ -328,7 +329,10 @@ function dialog(kind='remote',id='',session=null,draft={}){
  function addons(reset=false){
  const box=d.querySelector('[data-sale-addons]');if(!el.serviceId||!box)return;
  const s=services.find(x=>x.id===el.serviceId.value);
- if(reset)el.amount.value=s?.price||'';
+ const floor=arrangementMinimum(s);
+ el.amount.min=String(floor||0.01);
+ el.amount.parentElement.firstChild.textContent=floor?'Итого, от 4 000 ₽':'Итого, ₽';
+ if(reset)el.amount.value=Math.max(floor,Number(s?.price||0))||'';
  if(!s||!isMixService(s)){box.innerHTML='';box.hidden=true;return;}
  const saved=!reset?old?.mixing:null,flags=isPodcastMix(s)?podcastOptions:mixingOptions;
  box.hidden=false;
@@ -341,6 +345,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  function split(){if(!el.tipMode)return;const mode=el.tipMode.value;if(mode!=='custom')el.tipPercent.value=mode==='employee'?100:0;const percent=Number(el.tipPercent.value)||0;d.querySelector('[data-tip-percent]').hidden=mode!=='custom';d.querySelector('[data-tip-employee]').hidden=percent<=0;el.employeeId.required=percent>0;d.querySelector('[data-tip-preview]').textContent='Студии '+money(round(Number(el.amount.value||0)*(100-percent)/100))+' · сотруднику '+money(round(Number(el.amount.value||0)*percent/100));}
  if(el.tipMode){el.tipMode.value=old?.tipPercent===100?'employee':old?.tipPercent>0?'custom':'studio';f.addEventListener('input',split);split();}
  f.onsubmit=e=>{e.preventDefault();if(!allowed()||!f.reportValidity())return;const data=Object.fromEntries(new FormData(f)),s=services.find(x=>x.id===data.serviceId),client=clients.find(c=>c.id===data.clientId),emp=employees.find(u=>u.id===data.employeeId),amount=round(data.amount),pct=kind==='tip'?Number(data.tipPercent):0;if(!Number.isFinite(amount)||amount<=0||amount>10000000||pct<0||pct>100||pct>0&&!emp||kind==='remote'&&!client||kind==='remote'&&(!s||!emp||data.deadline<dateOffset(data.date,2)||data.deadline>dateOffset(data.date,30)))return alert('Проверьте сумму, клиента, сотрудника и срок (2–30 дней).');
+ if(kind==='remote'&&amount<arrangementMinimum(s))return alert('Минимальная стоимость аранжировки — 4 000 ₽.');
  const isPaid=kind!=='remote'||data.saleStatus!=='cancelled',cashAmount=isPaid?amount:0;
  if(kind==='remote'&&old&&old.saleStatus!=='cancelled'&&data.saleStatus==='cancelled'&&!confirm('Отменить заказ? Сумма будет исключена из кассы и копилок CRM.'))return;
  const now=new Date().toISOString(),tipEmployee=kind==='tip'?round(amount*pct/100):0;

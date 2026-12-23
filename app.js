@@ -325,6 +325,16 @@ function normalizeState(nextState) {
     }
     migrated.podcastCatalogV1=true;
   }
+  if(!migrated.arrangementCatalogV1){
+    if(!migrated.serviceGroups.some(g=>g.id==='production')){
+      migrated.serviceGroups.push({id:'production',name:'Продакшн',order:migrated.serviceGroups.length+1});
+    }
+    const existing=migrated.serviceItems.find(s=>s.id==='svc-arrangement'||(!s.archived&&/^аранжировка$/i.test(s.name.trim())));
+    const entry={name:'Аранжировка',categoryId:'production',deliveryMode:'remote',price:4000,mode:'minimum',duration:'2 дня',order:3,active:true,archived:false};
+    if(existing)Object.assign(existing,entry);
+    else migrated.serviceItems.push({id:'svc-arrangement',...entry});
+    migrated.arrangementCatalogV1=true;
+  }
   migrated.services=migrated.serviceItems.filter(item=>!item.archived&&!item.hourlyReplacedBy).map(item=>item.name);
   // Existing booking snapshots take precedence over catalog defaults on every load.
   migrated.bookings = migrated.bookings.map((booking, index) => {
