@@ -109,8 +109,7 @@ function saleTag(b){
  return `<span class="sale-cal-tag" title="${text}">${text}</span>`;
 }
 function tipText(total,pct){
- const {studio,employee}=KrugFinance.tipSplit(total,pct);
- return `Студии ${money(studio)} · Сотруднику ${money(employee)}`;
+ return 'Учитываются в приходе заказа';
 }
 function tipBadge(b,compact=false){
  const t=b?.bookingTip;
@@ -154,23 +153,10 @@ function withTipForm(fn){return function(...args){
  if(!current||sessionPhase(current)==='before')html=html.replace(/<select name="status">[\s\S]*?<\/select>/,part=>part.replace(/<option value="(?:в процессе|завершено|отменено)"[^>]*>[^<]*<\/option>/g,''));
  if(!allowed()||args[0]?.saleKind==='remote')return html;
  const old=state.bookings.find(b=>b.id===editingBookingId)?.bookingTip||{};
- const pct=Number(old.employeePercent||0),mode=pct===100?'employee':pct>0?'custom':'studio';
- const fields=`<details class="field full booking-tip-fields" ${Number(old.amount)>0?'open':''}><summary>Чаевые${Number(old.amount)>0?' · '+money(old.amount):' (необязательно)'}</summary><div class="booking-tip-grid"><label>Сумма, ₽<input name="bookingTipAmount" type="number" min="0" max="1000000" step="0.01" value="${Number(old.amount)||0}"></label><label>Распределение<select name="bookingTipMode"><option value="studio" ${mode==='studio'?'selected':''}>100% студии</option><option value="employee" ${mode==='employee'?'selected':''}>100% сотруднику</option><option value="custom" ${mode==='custom'?'selected':''}>Свой процент</option></select></label><label data-tip-custom ${mode==='custom'?'':'hidden'}>Сотруднику, %<input name="bookingTipPercent" type="number" min="0" max="100" step="1" value="${pct}"></label></div><output class="schedule-tip" data-tip-preview>${old.amount>0?tipText(old.amount,pct):''}</output><p class="muted">При завершении записи доля студии поступит в копилки. На бонусы чаевые не влияют.</p></details>`;
+ const fields=Studio11.fields(current||{})+`<details class="field full booking-tip-fields" ${old.amount?'open':''}><summary>Чаевые</summary><label>Сумма, ₽<input type="number" min="0" max="1000000" step="0.01" name="bookingTipAmount" value="${Number(old.amount)||0}"></label></details>`;
  return html.replace(/(<div class="field full">\s*<label>Комментарий<\/label>)/,fields+'$1');
 };}
 renderBookingModal=withTipForm(bookingOnly(renderBookingModal));renderBookingForm=withTipForm(bookingOnly(renderBookingForm));
-document.addEventListener('change',e=>{if(e.target.name==='bookingTipMode'){const label=e.target.form?.querySelector('[data-tip-custom]');if(label)label.hidden=e.target.value!=='custom';}},true);
-function previewTip(e){
- const f=e.target.closest?.('.booking-tip-fields');
- if(!f)return;
- const value=name=>f.querySelector('[name="bookingTip'+name+'"]').value;
- const mode=value('Mode'),pct=mode==='employee'?100:mode==='custom'?Number(value('Percent')):0;
- const total=Number(value('Amount'));
- f.querySelector('[data-tip-preview]').textContent=total>0&&pct>=0&&pct<=100?tipText(total,pct):'';
- f.querySelector('summary').textContent=total>0?'Чаевые · '+money(total):'Чаевые (необязательно)';
-}
-document.addEventListener('input',previewTip,true);
-document.addEventListener('change',previewTip,true);
 function syncBookingTipPayments(){
  if(!allowed())return;
  for(const b of state.bookings||[]){
@@ -190,8 +176,13 @@ const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=servic
  result.duration=Number(data.actualMinutes)+' мин';result.amount=round(data.actualPrice);result.pricingSource='actual';result.pricingType='manual';result.appliedTierHours=null;delete result.actualDurationMinutes;delete result.billableMinutes;
  }
  if(data.outcome)result.sessionOutcome=data.outcome;
+ if(allowed()&&data.pay11){
+  const base=old?.fin11&&Number(result.amount)===old.amount&&Number(data.amount)===old.amount?old.fin11.base:result.amount;
+  result.fin11=Studio11.terms(data,old,base);
+  result.amount=result.fin11.amount;
+ }
  if(allowed()&&data.bookingTipAmount!==undefined){
- const amt=round(data.bookingTipAmount||0),percent=data.bookingTipMode==='employee'?100:data.bookingTipMode==='custom'?Number(data.bookingTipPercent):0;
+ const amt=round(data.bookingTipAmount||0),percent=0;
  if(!Number.isFinite(amt)||amt<0||amt>1000000||!Number.isInteger(percent)||percent<0||percent>100||amt>0&&percent>0&&!result.employeeId)throw Error('Проверьте сумму чаевых и процент сотрудника.');
  const {studio}=KrugFinance.tipSplit(amt,percent);
  const oldTip=old?.bookingTip;
@@ -224,7 +215,7 @@ function certificateFields(old){
  return `<div data-cert-new hidden class="sale-grid cert-new">
  <label class="sale-field">Имя или псевдоним<input name="certName" maxlength="80" autocomplete="off"></label>
  <label class="sale-field">Telegram<input name="certTelegram" placeholder="@username" maxlength="33"></label>
- <label class="sale-field">Телефон<input name="certPhone" type="tel" maxlength="25" placeholder="Необязательно"></label></div>
+ </div>
  <p data-cert-later hidden class="sale-note">Укажите клиента, когда будете отмечать сертификат использованным.</p>
  <div class="cert-visit"><label class="sale-field">Дата визита · необязательно<input name="visitDate" type="date" value="${esc(visit?.date||'')}"></label>
  <div data-cert-time class="sale-grid" hidden><label class="sale-field">Начало<input type="time" name="visitTime" value="${esc(visit?.time||'')}"></label>
@@ -254,7 +245,7 @@ function bindCertificate(f){
 function prepareCertificate(data,payment,old){
  let profile=null,block=null;
  if(data.clientId==='__new'){
-  const name=data.certName.trim(),phone=data.certPhone.trim(),telegram=data.certTelegram.trim().replace(/^@/,'');
+  const name=data.certName.trim(),phone='',telegram=data.certTelegram.trim().replace(/^@/,'');
   if(!name||/[<>]/.test(name+phone)||telegram&&!/^[a-zA-Z0-9_]{1,32}$/.test(telegram))throw Error('Проверьте имя и Telegram клиента.');
   if(state.clients.some(c=>clientMatchesRecord(c,{name,phone,telegram})))throw Error('Клиент уже есть в базе. Выберите его из списка.');
   profile={id:crypto.randomUUID(),name,phone,telegram:telegram?'@'+telegram:'',tags:[],status:'Новый',notes:'',comment:'',createdAt:payment.updatedAt};
@@ -282,6 +273,7 @@ function prepareCertificate(data,payment,old){
 function dialog(kind='remote',id='',session=null,draft={}){
  if(!allowed())return;document.querySelector('#krugSaleDialog')?.remove();
  const old=rows().find(p=>p.id===id);if(old)kind=old.saleKind;
+ if(old?.redemption||old?.saleKind==='certExtra')return alert('Сертификат уже использован. Расчёт доступен в отчётах.');
  const d=document.createElement('dialog');d.id='krugSaleDialog';d.className='card sale-dialog';d.setAttribute('aria-labelledby','sale-title');
  const clients=(state.clients||[]).filter(c=>c.id),employees=(state.users||[]).filter(u=>u.active!==false);
  const services=saleServices();if(old?.saleKind==='remote'&&!services.some(s=>s.id===old.serviceId))services.push({id:old.serviceId,name:old.service,price:old.orderAmount??old.amount});
@@ -291,7 +283,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  const employeeField=`<label class="sale-field" ${kind==='tip'?'data-tip-employee':''}>Исполнитель<select name="employeeId" ${kind==='remote'?'required':''}><option value="">Выбрать</option>${opts(employees,u=>u.id,u=>u.name,old?.employeeId||draft.employeeId||session?.employeeId||(kind==='remote'?studioEngineer()?.id:''))}</select></label>`;
  const dateField=`<label class="sale-field">${kind==='remote'?'Дата заказа':'Дата оплаты'}<input type="date" name="date" required max="${todayKey()}" value="${esc(date)}"></label>`;
  const statusField=kind==='tip'?'':`<label class="sale-field">Статус<select name="saleStatus"><option value="active" ${!old||old.saleStatus==='active'?'selected':''}>${kind==='remote'?'В работе':'Активен'}</option><option value="done" ${old?.saleStatus==='done'?'selected':''}>${kind==='remote'?'Сдано':'Использован'}</option>${kind==='remote'?`<option value="cancelled" ${old?.saleStatus==='cancelled'?'selected':''}>Отменён</option>`:''}</select></label>`;
- const initialAmount=old?.orderAmount??old?.amount??(kind==='remote'?services.find(s=>s.id===selected)?.price||'':'');
+ const initialAmount=old?.fin11?.base??old?.orderAmount??old?.amount??(kind==='remote'?services.find(s=>s.id===selected)?.price||'':'');
  const comment=old?.comment??draft.comment??'';
  const selectedMethod=old?.method||draft.method||'Наличные';
  d.innerHTML=`<form class="sale-form">
@@ -301,15 +293,17 @@ function dialog(kind='remote',id='',session=null,draft={}){
  ${kind==='remote'?`<div class="sale-grid sale-main-fields">${clientField}<label class="sale-field">Услуга<select name="serviceId" required>${opts(services,s=>s.id,s=>s.name,selected)}</select></label></div><div class="sale-addons" data-sale-addons hidden></div><div class="sale-grid">${employeeField}${statusField}</div><div class="sale-dates">${dateField}<label class="sale-field">Срок<select name="term">${[2,3,5,7,10,14,21,30].map(n=>`<option value="${n}" ${!old&&n===2?'selected':''}>${n} дн.</option>`).join('')}<option value="custom" ${old?'selected':''}>Своя дата</option></select></label><label class="sale-field sale-deadline">Сдать к<input type="date" name="deadline" required value="${esc(old?.deadline||dateOffset(date,2))}"></label></div>`:`<div class="sale-grid">${clientField}${dateField}${statusField}</div>`}
  ${kind==='certificate'?certificateFields(old):''}
  ${kind==='tip'?`<div class="sale-grid"><label class="sale-field">Распределение<select name="tipMode"><option value="studio">100% студии</option><option value="employee">100% сотруднику</option><option value="custom">Свой процент</option></select></label><label class="sale-field" data-tip-percent>Сотруднику, %<input name="tipPercent" type="number" min="0" max="100" step="1" value="${old?.tipPercent??0}"></label>${employeeField}</div><p class="sale-note" data-tip-preview></p>`:''}
- <details class="sale-comment" ${comment?'open':''}><summary>Комментарий <span>(необязательно)</span></summary><input aria-label="Комментарий" name="comment" placeholder="Добавить комментарий" value="${esc(comment)}"></details>
+ ${Studio11.fields(old||{},kind==='certificate')}
+ <details class="sale-comment"  ${comment?'open':''}><summary>Комментарий <span>(необязательно)</span></summary><input aria-label="Комментарий" name="comment" placeholder="Добавить комментарий" value="${esc(comment)}"></details>
  </div>
  <footer class="sale-footer">
  <div class="sale-footer-controls"><label class="sale-field sale-amount">${kind==='certificate'?'Номинал':'Итого, ₽'}<input name="amount" inputmode="decimal" type="number" min="0.01" step="0.01" required value="${esc(initialAmount)}"></label>
- <label class="sale-field">Оплата<select name="method">${[...new Set(['Наличные','Перевод','Карта','СБП','На студии',selectedMethod].filter(Boolean))].map(m=>`<option ${selectedMethod===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label><button class="btn sale-submit" type="submit">${old?'Сохранить':session?'Продать и завершить запись':'Оформить продажу'}</button></div>
+<button class="btn sale-submit" type="submit">${old?'Сохранить':session?'Продать и завершить запись':'Оформить продажу'}</button></div>
  ${kind==='remote'?'<p class="sale-note" data-prepay-note>100% предоплата · отмена исключает сумму из кассы</p>':''}
  </footer></form>`;
  document.body.append(d);d.showModal();const f=d.querySelector('form'),el=f.elements;
  if(kind==='certificate')bindCertificate(f);
+ const redeem=kind==='certificate'?Studio11.redemptionForm(f,old):null;
  if(session&&kind!=='certificate'){
   el.saleStatus?.querySelector('[value="cancelled"]')?.remove();
   if(session.clientId&&el.clientId.value===session.clientId){
@@ -344,13 +338,13 @@ function dialog(kind='remote',id='',session=null,draft={}){
  if(el.serviceId){el.serviceId.onchange=()=>addons(true);addons();}
  function split(){if(!el.tipMode)return;const mode=el.tipMode.value;if(mode!=='custom')el.tipPercent.value=mode==='employee'?100:0;const percent=Number(el.tipPercent.value)||0;d.querySelector('[data-tip-percent]').hidden=mode!=='custom';d.querySelector('[data-tip-employee]').hidden=percent<=0;el.employeeId.required=percent>0;d.querySelector('[data-tip-preview]').textContent='Студии '+money(round(Number(el.amount.value||0)*(100-percent)/100))+' · сотруднику '+money(round(Number(el.amount.value||0)*percent/100));}
  if(el.tipMode){el.tipMode.value=old?.tipPercent===100?'employee':old?.tipPercent>0?'custom':'studio';f.addEventListener('input',split);split();}
- f.onsubmit=e=>{e.preventDefault();if(!allowed()||!f.reportValidity())return;const data=Object.fromEntries(new FormData(f)),s=services.find(x=>x.id===data.serviceId),client=clients.find(c=>c.id===data.clientId),emp=employees.find(u=>u.id===data.employeeId),amount=round(data.amount),pct=kind==='tip'?Number(data.tipPercent):0;if(!Number.isFinite(amount)||amount<=0||amount>10000000||pct<0||pct>100||pct>0&&!emp||kind==='remote'&&!client||kind==='remote'&&(!s||!emp||data.deadline<dateOffset(data.date,2)||data.deadline>dateOffset(data.date,30)))return alert('Проверьте сумму, клиента, сотрудника и срок (2–30 дней).');
- if(kind==='remote'&&amount<arrangementMinimum(s))return alert('Минимальная стоимость аранжировки — 4 000 ₽.');
+ f.onsubmit=e=>{e.preventDefault();if(!allowed()||!f.reportValidity())return;const data=Object.fromEntries(new FormData(f)),s=services.find(x=>x.id===data.serviceId),client=clients.find(c=>c.id===data.clientId),emp=employees.find(u=>u.id===data.employeeId),fin11=Studio11.terms(data,old,round(data.amount)),amount=fin11.amount,pct=kind==='tip'?Number(data.tipPercent):0;if(!Number.isFinite(amount)||amount<=0||amount>10000000||pct<0||pct>100||pct>0&&!emp||kind==='remote'&&!client||kind==='remote'&&(!s||!emp||data.deadline<dateOffset(data.date,2)||data.deadline>dateOffset(data.date,30)))return alert('Проверьте сумму, клиента, сотрудника и срок (2–30 дней).');
+ if(kind==='remote'&&fin11.base<arrangementMinimum(s))return alert('Минимальная стоимость аранжировки — 4 000 ₽.');
  const isPaid=kind!=='remote'||data.saleStatus!=='cancelled',cashAmount=isPaid?amount:0;
  if(kind==='remote'&&old&&old.saleStatus!=='cancelled'&&data.saleStatus==='cancelled'&&!confirm('Отменить заказ? Сумма будет исключена из кассы и копилок CRM.'))return;
  const now=new Date().toISOString(),tipEmployee=kind==='tip'?round(amount*pct/100):0;
  let mixing=null;if(kind==='remote'&&isMixService(s)){try{mixing=mixingQuote(data,s,old).mixing;}catch(err){return alert(err.message);}}
- let payment={...old,id:old?.id||crypto.randomUUID(),date:data.date,orderDate:kind==='remote'?data.date:undefined,orderAmount:kind==='remote'?amount:undefined,salePaid:isPaid,clientId:client?.id||'',client:client?.name||'Чаевые',serviceId:kind==='remote'?s.id:'',service:kind==='remote'?s.name:kind==='certificate'?'Сертификат':'Чаевые',amount:cashAmount,method:data.method,employeeId:emp?.id||'',employee:emp?.name||'',performer:kind==='remote'?emp?.name||'':'',comment:data.comment||'',bookingId:'',saleKind:kind,saleStatus:data.saleStatus||'active',deadline:kind==='remote'?data.deadline:'',certificateCode:kind==='certificate'?(old?.certificateCode||crypto.randomUUID().slice(0,8).toUpperCase()):'',tipPercent:pct,tipEmployee,tipStudio:kind==='tip'?round(amount-tipEmployee):0,mixing,createdAt:old?.createdAt||now,updatedAt:now,distributionSnapshot:old?.distributionSnapshot&&Number(old.amount)===cashAmount?old.distributionSnapshot:KrugSettings.distributionSnapshot(kind==='tip'?round(amount-tipEmployee):cashAmount,kind==='remote'?(old?.distributionSnapshot?.categoryId||'online'):'extra',state.settings.distribution)};
+ let payment={...old,id:old?.id||crypto.randomUUID(),date:data.date,orderDate:kind==='remote'?data.date:undefined,orderAmount:kind==='remote'?amount:undefined,salePaid:isPaid,clientId:client?.id||'',client:client?.name||'Чаевые',serviceId:kind==='remote'?s.id:'',service:kind==='remote'?s.name:kind==='certificate'?'Сертификат':'Чаевые',amount:cashAmount,method:fin11.method,fin11,employeeId:emp?.id||'',employee:emp?.name||'',performer:kind==='remote'?emp?.name||'':'',comment:data.comment||'',bookingId:'',saleKind:kind,saleStatus:data.saleStatus||'active',deadline:kind==='remote'?data.deadline:'',certificateCode:kind==='certificate'?(old?.certificateCode||crypto.randomUUID().slice(0,8).toUpperCase()):'',tipPercent:pct,tipEmployee,tipStudio:kind==='tip'?round(amount-tipEmployee):0,mixing,createdAt:old?.createdAt||now,updatedAt:now,distributionSnapshot:old?.distributionSnapshot&&Number(old.amount)===cashAmount?old.distributionSnapshot:KrugSettings.distributionSnapshot(kind==='tip'?round(amount-tipEmployee):cashAmount,kind==='remote'?(old?.distributionSnapshot?.categoryId||'online'):'extra',state.settings.distribution)};
  if(kind==='remote'){
    payment.deliveredOn=data.saleStatus==='done'?(old?.deliveredOn||todayKey()):null;
    payment=KrugFinance.remoteSaleFinance(payment,old,state.settings.distribution);
@@ -358,7 +352,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  if(old?.legacyBooking)payment.legacyBooking={...old.legacyBooking,status:data.saleStatus==='done'?'завершено':data.saleStatus==='cancelled'?'отменено':'в процессе',employeeId:emp?.id||old.legacyBooking.employeeId,employee:emp?.name||old.legacyBooking.employee,amount:amount};
  let applyCertificate;
  if(kind==='certificate'){
-  try{applyCertificate=prepareCertificate(data,payment,old);}catch(error){alert(error.message);return;}
+  try{const apply=prepareCertificate(data,payment,old),extra=redeem(payment);applyCertificate=()=>{apply();if(extra)state.payments.push(extra)};}catch(error){alert(error.message);return;}
  }
  if(session){
   const form=document.querySelector('#bookingModalForm');

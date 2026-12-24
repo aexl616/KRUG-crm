@@ -18,7 +18,7 @@ const ctx={sessionSales:()=>[],paidTip:()=>null,KrugFinance:F,allowed:()=>true,e
 ctx.rows=()=>ctx.state.payments;
 const section=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 vm.runInNewContext(section('function saleTag','const listBase')+section('const cal=renderCalendarBooking;','// Filter only')+section('function syncBookingTipPayments','const saleSave'),ctx);
-assert.match(ctx.renderBookingDetailsPanel(),/Студии 800 · Сотруднику 200/);
+assert.match(ctx.renderBookingDetailsPanel(),/Учитываются в приходе заказа/);
 assert.match(ctx.renderCalendarBooking(booking),/\+1000/);
 assert.match(ctx.renderBookingCard(booking),/Чаевые/);
 ctx.syncBookingTipPayments();

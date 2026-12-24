@@ -49,7 +49,11 @@ module.exports = async function handler(req, res) {
 
   try {
     let data;
-    if(action==='phone'){
+    if(action==='receipts11'){
+      const snapshot=await rpc('krug_crm_state_get_session',{p_session:token});
+      if(!['admin','owner'].includes(snapshot.user.role))return apiError(res,403,'CRM_FORBIDDEN');
+      data=await require('./_lib/receipts11').upload(snapshot.data);
+    } else if(action==='phone'){
       data=await require('./_lib/owner-push').manage(token,body);
     } else if (['clockGet','clockSave','restoreSession'].includes(action)) {
       data = await rpc('krug_studio_clock', {p_session:token,p_args:{
@@ -61,6 +65,15 @@ module.exports = async function handler(req, res) {
       const expectedVersion = Number(body.expectedVersion);
       if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) return apiError(res, 400, 'INVALID_VERSION');
       const state = body.state && typeof body.state === 'object' && !Array.isArray(body.state) ? body.state : null;
+      if(state){
+        const engine=require('../krug11');
+        try{
+          if(state.rules11?.length)engine.validate(state.rules11[0]);
+          for(const row of [...(state.payments||[]),...(state.bookings||[])]){
+            if(row.fin11)engine.validate(row.fin11.rules);
+          }
+        }catch{return apiError(res,400,'INVALID_CRM_STATE')}
+      }
       if (!state) return apiError(res, 400, 'INVALID_CRM_STATE');
       data = await rpc('krug_crm_state_put_session', {
         p_session: token,

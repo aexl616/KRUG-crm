@@ -3,7 +3,7 @@
 
   const TOKEN_KEY = 'krug-crm-session-v1';
   const API_URL = '/api/crm-state';
-  const COLLECTIONS = ['clients','bookings','payments','expenses','payouts','studioBlocks'];
+  const COLLECTIONS = ['clients','bookings','payments','expenses','payouts','studioBlocks','rules11'];
   const VERSION_KEY = 'krug-crm-cloud-version-v1';
   let cloudVersion = Number(sessionStorage.getItem(VERSION_KEY) || 0);
   let overview = null;

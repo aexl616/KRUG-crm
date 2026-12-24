@@ -3,7 +3,7 @@ function renderMonthFlow(stats,source=state) {
   if(!flow)return '';
   const {days,total,count,previous,delta}=flow;
   const month=new Date(stats.period.start+'T12:00:00');
-  const title=month.toLocaleDateString('ru-RU',{month:'long',year:'numeric'}).replace(' г.','');
+  const title=formatDate(stats.period.start)+' — '+formatDate(stats.period.end);
   const prior=new Date(month.getFullYear(),month.getMonth()-1,1);
   const priorLabel=prior.toLocaleDateString('ru-RU',{month:'short'});
   const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';
@@ -19,16 +19,16 @@ function renderMonthFlow(stats,source=state) {
     const label=value.toLocaleString('ru-RU',{notation:'compact',maximumFractionDigits:2});
     return '<span class="mf-grid" style="top:'+y(value)+'%"><i>'+label+'</i></span>';
   }).join('');
-  const ticks=[1,5,10,15,20,25,total].map(i=>'<small style="left:'+x(i)+'%">'+i+'</small>').join('');
+  const ticks=[1,5,10,15,20,25,total].map(i=>'<small style="left:'+x(i)+'%">'+new Date(month.getFullYear(),month.getMonth(),9+i).getDate()+'</small>').join('');
   const paths=['received','spent'].map(field=>{
     const d='M0 '+y(0)+days.map(row=>' H'+x(row.day-.5)+' V'+y(row[field])+' H'+x(row.day)).join('');
     return '<path class="mf-'+field+'" d="'+d+'"/>';
   }).join('');
   const span=count===1?'1':'1–'+count;
   const comparison=previous.some(r=>r.income||r.expense||r.payout)
-    ? '<div class="mf-delta">Итог за '+span+' '+month.toLocaleDateString('ru-RU',{month:'short'})+' по сравнению с '+span+' '+priorLabel+' <b class="'+(delta<0?'negative':'')+'">'+(delta>0?'+':'')+fmt(delta)+'</b></div>':'';
+    ? '<div class="mf-delta">Первые '+count+' дн. к предыдущему периоду <b class="'+(delta<0?'negative':'')+'">'+(delta>0?'+':'')+fmt(delta)+'</b></div>':'';
   const details=days.map(d=>{
-    const date=new Date(month.getFullYear(),month.getMonth(),d.day).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
+    const date=new Date(month.getFullYear(),month.getMonth(),9+d.day).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
     return '<div class="mf-day" data-day="'+d.day+'" style="--pos:'+x(d.day)+'%;--in:'+y(d.received)+'%;--out:'+y(d.spent)+'%" '+(d===last?'':'hidden')+'><span class="mf-marker"></span><strong>'+date+'</strong><span>Оплаты <b>'+fmt(d.income)+'</b></span><span>Расходы <b>'+fmt(d.expense)+'</b></span><span>Выплаты <b>'+fmt(d.payout)+'</b></span><span>Итог дня <b>'+fmt(KrugFinance.amount(d.income-d.expense-d.payout))+'</b></span></div>';
   }).join('');
   return `<section class="mf" aria-label="Движение денег за месяц">

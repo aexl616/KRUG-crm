@@ -50,7 +50,8 @@
   const key = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const dateValue = d => String(d || '').slice(0,10);
   function validDate(d) { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const value = new Date(d+'T12:00:00'); return Number.isFinite(+value) && key(value) === d; }
-  function periodRange(period = 'month', now = new Date()) {
+  const studioNow=()=>new Date(Settings.zonedDate(new Date(),'Europe/Moscow')+'T12:00:00');
+  function periodRange(period = 'month', now = studioNow()) {
     const today = key(now), y = now.getFullYear(), m = now.getMonth();
     if (period && typeof period === 'object') {
       if (!validDate(period.start) || !validDate(period.end) || period.start > period.end) throw new Error('Некорректный период');
@@ -59,8 +60,8 @@
     if (period === 'all') return {start:'0001-01-01',end:today,label:periods.all};
     if (period === 'today') return {start:today,end:today,label:periods.today};
     if (period === 'week') { const d = new Date(y,m,now.getDate(),12); d.setDate(d.getDate()-(d.getDay()+6)%7); const start=key(d); d.setDate(d.getDate()+6); return {start,end:key(d),label:periods.week}; }
-    const previous = period === 'lastMonth';
-    return {start:key(new Date(y,m-(previous?1:0),1)),end:key(new Date(y,m+(previous?0:1),0)),label:previous?periods.lastMonth:periods.month};
+    const previous = period === 'lastMonth', first=m-(now.getDate()<10?1:0)-(previous?1:0);
+    return {start:key(new Date(y,first,10)),end:key(new Date(y,first+1,9)),label:previous?periods.lastMonth:periods.month};
   }
   function migrate(data, now = new Date()) {
     return {...data, expenses:(Array.isArray(data.expenses)?data.expenses:[]).map(e => ({...e,id:e.id || crypto.randomUUID(),date:e.date || key(now),category:categories.includes(e.category)?e.category:'Прочее',title:e.title || 'Расход',amount:amount(e.amount),employeeId:e.employeeId || '',comment:e.comment || '',recurring:e.recurring === true || e.recurring === 'monthly',createdAt:e.createdAt || now.toISOString(),updatedAt:e.updatedAt || e.createdAt || now.toISOString()})),financePlan:{...data.financePlan,monthlyRevenueTarget:Math.max(0,amount(data.financePlan?.monthlyRevenueTarget)),monthlyExpenseLimit:Math.max(0,amount(data.financePlan?.monthlyExpenseLimit))}};
@@ -96,7 +97,7 @@
       return {id,employee,name:employee?.name || (id?'Удалённый сотрудник':'Без сотрудника'),earned,paid:paidTotal,planned:plannedTotal,outstanding,available:Math.max(0,amount(outstanding-plannedTotal)),reserve:Math.max(outstanding,plannedTotal),overpaid:Math.max(0,amount(paidTotal+plannedTotal-earned)),lastPayout:last || null,completedBookings:completed};
     });
   }
-  function stats(data, period='month', now=new Date()) {
+  function stats(data, period='month', now=studioNow()) {
     const range=periodRange(period,now),today=key(now),end=range.end<today?range.end:today;
     const inside=d=>validDate(dateValue(d)) && dateValue(d)>=range.start && dateValue(d)<=end;
     const until=d=>validDate(dateValue(d)) && dateValue(d)<=end;
@@ -163,7 +164,8 @@
   // The same date fields and paid-status rules as the cash KPIs.
   function monthFlow(data,range,asOf) {
     const start=new Date(range.start+'T12:00:00');
-    if(range.start.slice(-2)!=='01'||range.end!==periodRange('month',start).end||asOf<range.start)return null;
+    if(range.start.slice(-2)!=='10'||range.end!==periodRange('month',start).end||asOf<range.start)return null;
+    const length=(from,to)=>1+Math.round((Date.parse(to)-Date.parse(from))/86400000);
     const prev=periodRange('lastMonth',start);
     const build=(period,limit)=>{
       const days=Array.from({length:limit},(_,i)=>({day:i+1,income:0,expense:0,payout:0}));
@@ -171,7 +173,7 @@
         for(const row of rows||[]){
           const d=dateValue(date(row));
           if(d<period.start||d>period.end||!validDate(d))continue;
-          const item=days[Number(d.slice(-2))-1];
+          const item=days[length(period.start,d)-1];
           if(item)item[field]=amount(item[field]+amount(row.amount));
         }
       };
@@ -186,9 +188,9 @@
       }
       return days;
     };
-    const total=Number(range.end.slice(-2));
-    const days=build(range,Number(asOf.slice(-2)));
-    const count=Math.min(days.length,Number(prev.end.slice(-2)));
+    const total=length(range.start,range.end);
+    const days=build(range,Math.min(total,length(range.start,asOf)));
+    const count=Math.min(days.length,length(prev.start,prev.end));
     const previous=build(prev,count);
     return {days,total,count,previous,delta:amount(days[count-1].net-previous[count-1].net)};
   }

@@ -866,6 +866,7 @@ function statusTitle(status) {
 function periodKey(date, mode) {
   const d = new Date(`${date}T00:00:00`);
   if (mode === "day") return date;
+  if (mode === "month" && d.getDate()<10) d.setMonth(d.getMonth()-1);
   if (mode === "month") return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   const start = new Date(d);
   const day = start.getDay() || 7;
@@ -2299,6 +2300,7 @@ function studioEngineer() {
 function bookingEmployeeOptions(selectedName = "") {
   const engineer = studioEngineer();
   const previous = state.users.find(user => user.name === selectedName);
+  if(isManagerRole())return [...new Set([engineer,...state.users.filter(u=>u.active!==false),previous].filter(Boolean))];
   return [engineer, previous && previous !== engineer ? previous : null].filter(Boolean);
 }
 
@@ -2736,8 +2738,7 @@ function renderBookingModal() {
             <input name="client" required value="${booking.client || ""}" />
           </div>
           <div class="field">
-            <label>Телефон</label>
-            <input name="phone" value="${booking.phone || ""}" />
+            <input type="hidden" name="phone" value="">
           </div>
           <div class="field">
             <label>Telegram</label>
@@ -3001,8 +3002,7 @@ function renderBookingForm() {
           </div>
         </div>
         <div class="field">
-          <label>Телефон</label>
-          <input name="phone" value="${booking.phone || ""}" />
+          <input type="hidden" name="phone" value="">
         </div>
         <div class="field">
           <label>Telegram</label>
@@ -3993,8 +3993,8 @@ function bookingFromForm(data) {
   const existing = state.bookings.find((booking) => booking.id === data.id);
   const service = serviceById(data.serviceId) || serviceByName(data.service) || {};
   const fieldLocks = serviceFieldLocks(service);
-  const forcedEngineer = existing ? null : studioEngineer();
-  if (!existing && !forcedEngineer) throw Error("Профиль звукорежиссёра AE XL недоступен. Обновите список сотрудников.");
+  const forcedEngineer = existing || (isManagerRole() && state.users.some(u=>u.id===data.employeeId && u.active!==false)) ? null : studioEngineer();
+  if (!existing && !forcedEngineer && !isManagerRole()) throw Error("Профиль звукорежиссёра AE XL недоступен. Обновите список сотрудников.");
   const employee = forcedEngineer || state.users.find((user) => user.id === data.employeeId) || state.users.find((user) => user.name === data.employee) || {};
   const now = new Date().toISOString();
   const createdAt = existing?.createdAt || now;
@@ -4022,7 +4022,7 @@ function bookingFromForm(data) {
     clientId: matchedClient?.id || existing?.clientId || "",
     clientName,
     client: clientName,
-    phone: data.phone.trim(),
+    phone: (data.phone||'').trim(),
     telegram: data.telegram.trim(),
     serviceCategoryId: data.categoryId || service.categoryId || existing?.serviceCategoryId || "",
     serviceId: service.id || existing?.serviceId || "",
@@ -4112,7 +4112,7 @@ function paymentFromBooking(booking) {
     serviceId: booking.serviceId,
     mixing: booking.mixing || null,
     amount: Number(booking.amount || 0),
-    method: "По записи",
+    method: booking.fin11?.method||"По записи", fin11:booking.fin11,
     comment: booking.comment ? `Запись: ${booking.comment}` : "Запись завершена",
     soundEngineer,
     performer,
@@ -5304,7 +5304,7 @@ function bindViewEvents() {
       payoutPercent: 0, payoutHourlyRate: 0, payoutFixedAmount: 0,
       percent: 0, fixedRate: 0,
       color: data.color || "#ff6633",
-      phone: data.phone.trim(),
+      phone: (data.phone||'').trim(),
       telegram: data.telegram.trim(),
       active: true
     });

@@ -13,11 +13,11 @@ for(const day of [1,2,3,14,31]){
   assert.equal(last.net,stats.netCash);
   assert.equal(last.received,stats.cashIn);
   assert.equal(last.spent,finance.amount(stats.expenses+stats.payoutsPaid));
-  assert.equal(flow.days.length,day);
+  assert.equal(flow.days.length,day<10?20+day:day-9);
 }
 const march=finance.monthFlow(data,finance.periodRange('month',now),'2024-03-31');
-assert.equal(march.count,29);
-assert.equal(march.delta,399.9);
-assert.equal(march.days.at(-1).net,1199.9);
+assert.equal(march.count,22);
+assert.equal(march.delta,-1199.9);
+assert.equal(march.days.at(-1).net,300);
 assert.equal(finance.monthFlow(data,finance.periodRange('week',now),'2024-03-31'),null);
 console.log('monthly flow OK');

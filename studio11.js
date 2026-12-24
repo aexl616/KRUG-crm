@@ -1,0 +1,198 @@
+(function(){
+'use strict';
+const F=Krug11,E=escapeSettingsText,M=n=>money(n/100);
+const labels={ref:'Реферал, %',signed:'Подписант, %',personal:'Физлицо, %',company:'Юрлицо, %',cash:'Резерв наличных, %',guide:'Сопровождение, %',lead:'Лидогенерация, %',record:'Запись, ₽/ч',work:'Час работы, ₽/ч',other:'Исполнение, %',...F.wallets};
+const rules=()=>({...F.defaults,...state.rules11?.[0]});
+function people(){
+ const names={...F.wallets};delete names.common;
+ for(const u of state.users||[])if(u.active!==false&&!F.partner(u.id,u.name))names[u.id]=u.name;
+ return names;
+}
+const select=(key,label,options,value)=>`<label class="sale-field">${label}<select name="${key}">${Object.entries(options).map(([k,v])=>`<option value="${E(k)}" ${k===value?'selected':''}>${E(v)}</option>`).join('')}</select></label>`;
+const methods={'Перевод':'Перевод','Юрлицо':'Юрлицо / ИП','Наличные':'Наличные'};
+function fields(old={},cert=false){
+ const a=old.fin11||{},opts={'':'Не назначен',...people()};
+ return `<div class="field full k11" data-fin11>
+ ${select('pay11','Оплата',methods,a.method||old.method)}
+ <label class="sale-field" data-cash11 ${a.method==='Наличные'?'':'hidden'}><span><input type="checkbox" name="company11" ${a.company?'checked':''}> Юрлицо / ИП</span></label>
+ ${cert?'':select('category11','Категория',{organic:'Органический',ref:'Реферал',signed:'Подписант'},a.category)+select('guide11','Сопровождение',opts,a.guide)+select('lead11','Лидогенерация',opts,a.lead)}
+ <output class="full" data-result11></output></div>`;
+}
+function terms(data,old,price){
+ const prev=old?.fin11,r=prev?.rules||rules(),category=data.category11||'organic';
+ const base=Number(price);
+ return {rules:r,category,base,amount:F.discounted(base,category,r),method:data.pay11,company:data.company11==='on',guide:data.guide11||'',lead:data.lead11||''};
+}
+function preview(e){
+ const form=e.target.form,box=form?.querySelector('[data-fin11]');
+ if(!box)return;
+ const d=Object.fromEntries(new FormData(form)),a=terms(d,null,d.amount||0);
+ box.querySelector('[data-cash11]').hidden=d.pay11!=='Наличные';
+ const s=serviceById(d.serviceId),o=F.calculate({...a,tip:d.bookingTipAmount,service:s?.name,serviceId:s?.id,hours:bookingDurationMinutes(d)/60,saleKind:form.id?'':'remote'});
+ box.querySelector('output').textContent='К оплате '+M(o.gross)+' · скидка '+money(a.base-a.amount)+' · НПД '+M(o.tax)+(d.category11?' · сопровождение '+M(o.guide)+' · привлечение '+M(o.lead)+' · исполнитель '+M(o.fee)+' · остаток '+M(o.left):'');
+}
+for(const type of ['input','change'])document.addEventListener(type,preview);
+function ledger(){
+ const entries=[],balances=Object.fromEntries(Object.keys(F.wallets).map(k=>[k,0]));
+ let taxes=0,held=0,paid=0,reserve=0,cert=0;
+ const actual=state.payments.filter(p=>p.salePaid!==false&&p.saleStatus!=='cancelled');
+ for(const p of actual){
+  if(p.tipBookingId)continue;
+  const b=state.bookings.find(x=>x.id===p.bookingId)||{};
+  const tip=actual.find(x=>x.tipBookingId&&x.tipBookingId===p.bookingId);
+  const a=p.fin11||b.fin11||{};
+  const id=p.employeeId||b.employeeId;
+  const o=F.calculate({...p,...a,amount:p.amount,tip:tip?.amount,method:a.method||p.method,performer:F.partner(id,p.employee||b.employee)||id,hours:bookingDurationMinutes(b)/60});
+  taxes+=o.tax||0;held+=o.held;
+  if(p.saleKind==='certificate'||p.saleKind==='certExtra'){
+   cert+=o.gross-o.held;
+   entries.push({p,a,o:{...o,roles:[],shares:{},left:0,reserve:0,external:0,review:o.tax===null}});
+   continue;
+  }
+  entries.push({p,a,o});
+ }
+ for(const p of actual.filter(p=>p.redemption)){
+  for(const item of p.redemption.lines){
+   const o=F.calculate(item);cert-=o.gross-o.held;
+   entries.push({p:{...item,date:p.redemption.date,client:p.client},a:item,o});
+  }
+ }
+ for(const {o} of entries){
+  reserve+=o.reserve;
+  if(o.review&&o.tax===null){reserve+=o.gross-o.reserve;continue}
+  for(const k in o.shares)balances[k]+=o.credits[k];
+ }
+ for(const e of state.expenses){
+  if(e.tax11)paid+=Math.round(e.amount*100);
+  else balances.common-=Math.round(e.amount*100);
+ }
+ for(const p of state.payouts)if(!p.status||p.status==='Выплачено'){
+  const k=p.wallet11||F.partner(p.employeeId,p.employee);
+  if(k)balances[k]-=Math.round(p.amount*100);
+ }
+ balances.common-=Math.max(0,paid-held);
+ return {entries,balances,taxes,held,paid,reserve,cert};
+}
+function cashState(){
+ const extra=ledger().entries.flatMap(({p,o})=>o.roles.filter(x=>x.status==='Выплачено').map(x=>({date:x.role==='Исполнение'&&p.deliveredOn||p.date,category:'Вознаграждение',title:x.role,amount:x.value/100})));
+ return {...state,expenses:[...state.expenses,...extra]};
+}
+function overview(){
+ const l=ledger(),due=l.taxes-l.paid;
+ return `<section class="card section"><h2>Остатки на сегодня</h2><div class="k11">${Object.entries(l.balances).map(([k,v])=>financeMetric(F.wallets[k],v/100)).join('')}${financeMetric('Резерв исполнителей',l.reserve/100)}${financeMetric('Сертификаты и бонусы',l.cert/100)}${financeMetric('НПД к уплате',due/100,'Начислено '+M(l.taxes)+' · в резерве '+M(Math.max(0,l.held-l.paid))+' · оплачено '+M(l.paid))}</div>
+ <div class="actions"><button class="btn" data-tax11 ${due<=0?'disabled':''}>Оплатить налог</button><button class="btn secondary" data-wage11>Выдать зарплату</button></div></section>`;
+}
+let sheetStatus='Синхронизация не проверена',syncing=false,retry=false;
+async function sync(){
+ if(!isManagerRole())return;
+ if(syncing){retry=true;return}
+ syncing=true;
+ try{
+  const response=await fetch('/api/crm-state',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionStorage.getItem('krug-crm-session-v1')},body:JSON.stringify({action:'receipts11'})});
+  const result=await response.json();
+  sheetStatus=result.ok?result.data:'Не удалось обновить таблицу';
+ }catch{sheetStatus='Нет подключения к таблице'}
+ finally{syncing=false;if(retry){retry=false;sync()}}
+ document.querySelectorAll('[data-sheet-status]').forEach(x=>x.textContent=sheetStatus);
+}
+document.addEventListener('krug:cloud-state',e=>{if(e.detail.direction==='push')sync()});
+document.addEventListener('click',e=>{if(e.target.closest('[data-sheet-sync]'))sync()});
+function reports(){
+ const l=ledger(),range=KrugFinance.periodRange(financePeriod),inside=d=>d>=range.start&&d<=range.end;
+ const line=(name,value)=>`<p>${E(name)} · <b>${M(value)}</b></p>`;
+ return `<section class="card section"><h2>Распределение по заказам</h2><p data-sheet-status>${E(sheetStatus)}</p><button class="btn secondary" data-sheet-sync>Обновить реестр чеков</button>${financePeriodControl()}${l.entries.filter(({p})=>inside(p.date)).reverse().map(({p,a,o})=>`<details class="sale-completed"><summary>${formatDate(p.date)} · ${E(p.client||'Сертификат')} · ${E(p.service)} · ${M(o.gross)} ${o.review?' · Проверить':''}</summary>
+ <p>${E(a.method||p.method||'Уточнить')} · Цена ${money(a.base??p.amount)} · Скидка ${money((a.base??p.amount)-p.amount)} · Чаевые ${M(o.gross-Math.round(p.amount*100))} · НПД ${o.tax===null?'Уточнить':M(o.tax)}</p>
+ ${o.roles.map(x=>line(x.role+' · '+(people()[x.id]||x.id||'Уточнить')+' · '+x.status,x.value)).join('')}
+ ${Object.keys(o.shares).map(k=>line(F.wallets[k],o.shares[k])).join('')}</details>`).join('')}
+ <h3>Выплаты и налог</h3>${[...state.expenses.filter(e=>e.tax11),...state.payouts].filter(p=>inside(p.date)).map(p=>line(formatDate(p.date)+' · '+(p.tax11?'НПД':p.employee)+' · '+(p.author||''),Math.round(p.amount*100))).join('')}</section>`;
+}
+function settings(){
+ return `<form class="card section" id="rules11"><h2>Финансовая модель</h2><div class="k11">${Object.entries(rules()).map(([k,v])=>`<label class="sale-field">${labels[k]}<input name="${k}" type="number" step=".01" required min="0" value="${Number(v)}"></label>`).join('')}</div><button class="btn">Сохранить правила</button></form>`;
+}
+document.addEventListener('submit',e=>{
+ if(e.target.id!=='rules11')return;e.preventDefault();if(!isManagerRole())return;
+ const r=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,Number(v)]));
+ try{F.validate(r)}catch(err){return alert(err.message)}
+ state.rules11=[r];saveState();render();
+});
+document.addEventListener('click',e=>{
+ const button=e.target.closest('[data-tax11],[data-wage11]');
+ if(!button||!isManagerRole())return;
+ const tax=button.hasAttribute('data-tax11'),l=ledger();
+ if(!tax&&!button.dataset.wallet){
+ const dialog=document.createElement('dialog');dialog.className='sale-dialog';
+ dialog.innerHTML='<form method="dialog"><h3>Выдать зарплату</h3>'+Object.entries(F.wallets).filter(([k])=>k!=='common').map(([k,v])=>`<button class="btn secondary" data-wage11 data-wallet="${k}" ${l.balances[k]<=0?'disabled':''}>${v} · ${M(l.balances[k])}</button>`).join('')+'<button class="btn secondary">Закрыть</button></form>';
+ document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();return;
+ }
+ const key=button.dataset.wallet;
+ if(!tax&&(!F.wallets[key]||key==='common'))return;
+ const max=tax?l.taxes-l.paid:l.balances[key];
+ if(max<=0)return alert('Нет доступных средств');
+ const value=Number(prompt('Сумма, ₽ (доступно '+M(max)+')',String(max/100))?.replace(',','.'));
+ const n=Math.round(value*100);
+ if(!Number.isSafeInteger(n)||n<=0||n>max)return;
+ if(!confirm((tax?'Отметить налог оплаченным':'Выдать из копилки '+F.wallets[key])+' · '+M(n)+'?'))return;
+ const row={id:crypto.randomUUID(),date:todayKey(),amount:n/100,author:currentUser().name,createdAt:new Date().toISOString()};
+ if(tax)state.expenses.push({...row,tax11:true,category:'Налоги',title:'НПД',comment:'НПД'});
+ else state.payouts.push({...row,employee:F.wallets[key],wallet11:key,status:'Выплачено',paidAt:row.date});
+ saveState();render();
+});
+function redemptionForm(f,old){
+ const e=f.elements,box=document.createElement('section');
+ box.className='cert-lines';box.hidden=true;
+ f.querySelector('.sale-body').append(box);
+ const list=catalogServices().filter(s=>s.active!==false);
+ box.innerHTML='<strong>Услуги сертификата</strong><div data-lines></div><button type="button" class="btn secondary">+ Услуга</button>'+select('extraMethod','Доплата',methods,'Перевод')+'<output></output>';
+ const rows=box.querySelector('[data-lines]');
+ function update(){
+  const delta=Math.round((Number(e.amount.value)-[...rows.children].reduce((n,x)=>n+Number(x.querySelector('[name=linePrice]').value),0))*100)/100;
+  box.querySelector('output').textContent=delta<0?'Доплата '+money(-delta):'Бонусы за остаток '+Math.floor(delta);
+ }
+ function add(){
+  const row=document.createElement('div');row.className='k11';
+  const opts={'':'Не назначен',...people()};
+  row.innerHTML=select('lineService','Услуга',Object.fromEntries(list.map(s=>[s.id,s.name])))+'<label>Часов / единиц<input type="number" name="lineHours" min="1" step=".5" value="1"></label><label>Стоимость всего<input type="number" name="linePrice" min=".01" step=".01"></label>'+select('linePerformer','Исполнитель',opts,'ae')+select('lineGuide','Сопровождение',opts)+select('lineLead','Привлечение',opts)+'<button class="link-button" type="button">Убрать</button>';
+  rows.append(row);
+  const input=k=>row.querySelector('[name='+k+']');
+  function price(){
+   const s=serviceById(input('lineService').value),n=Number(input('lineHours').value);
+   input('linePrice').value=s?.priceTiers?.find(t=>t.hours===n)?.totalPrice??Number(s?.price||0)*n;
+   update();
+  }
+  input('lineService').onchange=input('lineHours').oninput=price;
+  row.querySelector('button').onclick=()=>{row.remove();update()};price();
+ }
+ box.querySelector('button').onclick=add;
+ function toggle(){
+  box.hidden=e.saleStatus.value!=='done';
+  if(!box.hidden&&!rows.children.length)add();
+  if(box.hidden)rows.replaceChildren();
+  update();
+ }
+ e.saleStatus.addEventListener('change',toggle);f.addEventListener('input',update);toggle();
+ return payment=>{
+  if(payment.saleStatus!=='done')return null;
+  let left=Math.round(payment.amount*100),extra=0;
+  if(!rows.children.length)throw Error('Добавьте услугу');
+  const lines=[...rows.children].map(row=>{
+   const get=k=>row.querySelector('[name='+k+']').value;
+   const s=serviceById(get('lineService')),n=Math.round(Number(get('linePrice'))*100);
+   if(!s||!(n>0)||Number(get('lineHours'))<1||F.model(s)!=='rent'&&!get('linePerformer'))throw Error('Проверьте услугу, стоимость и исполнителя');
+   const used=Math.min(left,n),supplement=n-used;left-=used;extra+=supplement;
+   const item={serviceId:s.id,service:s.name,hours:Number(get('lineHours')),performer:get('linePerformer'),guide:get('lineGuide'),lead:get('lineLead'),category:'organic',rules:payment.fin11.rules,method:payment.method,company:payment.fin11.company,amount:n/100,supplement:supplement/100};
+   item.prepaidTax=F.calculate({...item,amount:used/100}).held+F.calculate({...item,amount:supplement/100,method:e.extraMethod.value,company:false}).held;
+   return item;
+  });
+  if(left%100)throw Error('Остаток должен составлять целое число бонусов');
+  payment.redemption={lines,date:todayKey(),points:left/100};
+  return extra?{id:'extra-'+payment.id,saleKind:'certExtra',saleStatus:'done',salePaid:true,amount:extra/100,service:'Доплата за сертификат',client:payment.client,clientId:payment.clientId,method:e.extraMethod.value,date:todayKey(),fin11:{rules:payment.fin11.rules,category:'organic',method:e.extraMethod.value}}:null;
+ };
+}
+
+const originalBudget=renderBudget,originalPayouts=renderPayouts,originalReports=renderReports;
+renderBudget=()=>isManagerRole()?overview()+reports():originalBudget();
+renderPayouts=()=>isManagerRole()?overview()+reports():originalPayouts();
+renderReports=()=>isManagerRole()?reports()+originalReports():originalReports();
+renderPayoutSettings=renderDistributionSettings=settings;
+window.Studio11={cashState,redemptionForm,fields,terms,overview,reports,settings,ledger,people};
+})();

@@ -108,3 +108,9 @@
 .remote-open .remote-deliver:hover{background:#ff895e}
 .remote-open .remote-deliver:focus-visible{outline:2px solid white;outline-offset:3px}
 @media(max-width:600px){.remote-open .remote-deliver{padding:0 12px;min-height:44px}}
+.k11{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:12px;margin:12px 0}
+.k11 .full{grid-column:1/-1;color:#ffab80;font-size:13px}
+.k11 [hidden]{display:none!important}
+.k11 input:not([type=checkbox]),.k11 select{width:100%;min-width:0;background:#141516;border:1px solid #393b3e;color:inherit;padding:10px;border-radius:8px}
+.k11 label{font-size:13px;display:grid;gap:6px;min-width:0}
+.k11 .f-metric{min-width:0}
