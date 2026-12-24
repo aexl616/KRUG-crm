@@ -49,7 +49,10 @@ module.exports = async function handler(req, res) {
 
   try {
     let data;
-    if(action==='receipts11'){
+    if(action==='walletAdjust'){
+      if(!UUID_RE.test(body.id)||!Number.isSafeInteger(body.delta)||!Number.isSafeInteger(body.version)||typeof body.note!=='string'||typeof body.wallet!=='string')return apiError(res,400,'INVALID_CRM_STATE');
+      data=await rpc('krug_wallet_adjust',{p_session:token,p_version:body.version,p_id:body.id,p_wallet:body.wallet,p_delta:body.delta,p_note:body.note});
+    } else if(action==='receipts11'){
       const snapshot=await rpc('krug_crm_state_get_session',{p_session:token});
       if(!['admin','owner'].includes(snapshot.user.role))return apiError(res,403,'CRM_FORBIDDEN');
       data=await require('./_lib/receipts11').upload(snapshot.data);

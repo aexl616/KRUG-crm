@@ -114,3 +114,10 @@
 .k11 input:not([type=checkbox]),.k11 select{width:100%;min-width:0;background:#141516;border:1px solid #393b3e;color:inherit;padding:10px;border-radius:8px}
 .k11 label{font-size:13px;display:grid;gap:6px;min-width:0}
 .k11 .f-metric{min-width:0}
+.wallet-item{display:flex;flex-direction:column;align-items:stretch;background:#171819;border:1px solid #303134;border-radius:14px;overflow:hidden}
+.wallet-item .f-metric{border:0;background:transparent;flex:1}
+.wallet-item .link-button{color:#ff885d;min-height:44px;border-top:1px solid #303134}
+dialog.wallet-editor{width:min(460px,94vw);max-height:90dvh;padding:22px;color:#fafafa;background:#171819;border:1px solid #373839;border-radius:18px;margin:auto}
+.wallet-editor::backdrop{background:#000a}
+.wallet-editor .actions{display:flex;gap:10px;justify-content:flex-end}
+.wallet-editor input,.wallet-editor select{font-size:16px}

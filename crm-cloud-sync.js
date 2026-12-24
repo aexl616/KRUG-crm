@@ -3,7 +3,7 @@
 
   const TOKEN_KEY = 'krug-crm-session-v1';
   const API_URL = '/api/crm-state';
-  const COLLECTIONS = ['clients','bookings','payments','expenses','payouts','studioBlocks','rules11'];
+  const COLLECTIONS = ['clients','bookings','payments','expenses','payouts','studioBlocks','rules11','walletChanges'];
   const VERSION_KEY = 'krug-crm-cloud-version-v1';
   let cloudVersion = Number(sessionStorage.getItem(VERSION_KEY) || 0);
   let overview = null;
@@ -122,7 +122,7 @@
   function schedulePush() {
     if (!token() || !bootstrapped || !writeCollections.length) return;
     clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => push().catch(error => console.warn('[KRUG CRM] cloud push failed', error?.code || error?.message || error)), 550);
+    pushTimer = setTimeout(() => {pushTimer=null;return push().catch(error => console.warn('[KRUG CRM] cloud push failed', error?.code || error?.message || error))}, 550);
   }
 
   async function bootstrap() {
@@ -147,7 +147,7 @@
 
   function reset() {
     overview = null;
-    clearTimeout(pushTimer);
+    clearTimeout(pushTimer);pushTimer=null;
     syncing = false;
     bootstrapped = false;
     readCollections = [];
@@ -177,6 +177,26 @@
 
   window.KrugCloudState = {
     pull, push, bootstrap, reset,
+    async adjustWallet(payload){
+      if(!token()||!bootstrapped||syncing||pushTimer||!readCollections.includes('walletChanges'))throw Error('Дождитесь синхронизации и повторите.');
+      if(payload.version!==cloudVersion)throw Error('Данные изменились. Откройте копилку заново.');
+      syncing=true;
+      try{
+        const remote=absorbRemote(await request('walletAdjust',payload));
+        applySnapshot(remote.data);
+        if(baseSaveState)baseSaveState();
+        render();
+      }catch(err){
+        if(err.status===409){
+          const latest=absorbRemote(await request('get'));
+          applySnapshot(latest.data);
+          if(baseSaveState)baseSaveState();
+          render();
+          throw Error('Данные изменились. Откройте копилку заново.');
+        }
+        throw Error('Не удалось подтвердить сохранение. Проверьте историю после обновления.');
+      }finally{syncing=false}
+    },
     overview: () => currentRole()==='manager' ? overview : null,
     enabled: () => Boolean(token()),
     version: () => cloudVersion,

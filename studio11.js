@@ -70,6 +70,7 @@ function ledger(){
   const k=p.wallet11||F.partner(p.employeeId,p.employee);
   if(k)balances[k]-=Math.round(p.amount*100);
  }
+ for(const row of state.walletChanges||[])if(Object.hasOwn(balances,row.wallet)&&Number.isSafeInteger(row.delta))balances[row.wallet]+=row.delta;
  balances.common-=Math.max(0,paid-held);
  return {entries,balances,taxes,held,paid,reserve,cert};
 }
@@ -77,9 +78,52 @@ function cashState(){
  const extra=ledger().entries.flatMap(({p,o})=>o.roles.filter(x=>x.status==='Выплачено').map(x=>({date:x.role==='Исполнение'&&p.deliveredOn||p.date,category:'Вознаграждение',title:x.role,amount:x.value/100})));
  return {...state,expenses:[...state.expenses,...extra]};
 }
-function overview(){
+function walletHistory(){
+ const rows=[...(state.walletChanges||[])].reverse();
+ return `<details class="card section sale-completed"><summary>История корректировок · ${rows.length}</summary>${rows.map(r=>`<p style="overflow-wrap:anywhere">${E(new Date(r.createdAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}))} · ${E(r.author)} · ${E(F.wallets[r.wallet])} <b>${r.delta>0?'+':''}${M(r.delta)}</b>${r.note?' · '+E(r.note):''}</p>`).join('')||'<p>Корректировок пока нет</p>'}</details>`;
+}
+function walletDelta(mode,value,before){
+ const raw=String(value).trim().replace(',','.');
+ if(!/^\d{1,8}(\.\d{1,2})?$/.test(raw))return null;
+ const n=Math.round(Number(raw)*100);
+ const delta=mode==='set'?n-before:mode==='add'?n:-n;
+ return Number.isSafeInteger(delta)&&delta!==0&&Math.abs(delta)<=1000000000&&(before+delta>=0||delta>0)?delta:null;
+}
+document.addEventListener('click',event=>{
+ const key=event.target.closest('[data-wallet-edit]')?.dataset.walletEdit;
+ if(!key||!isManagerRole()||!Object.hasOwn(F.wallets,key))return;
+ const before=ledger().balances[key],version=KrugCloudState.version(),id=crypto.randomUUID();
+ const d=document.createElement('dialog');
+ d.className='card wallet-editor';
+ d.innerHTML=`<form><h2>Копилка · ${E(F.wallets[key])}</h2><p>Сейчас <b>${M(before)}</b></p>
+ <div class="k11">${select('mode','Действие',{set:'Задать остаток',add:'Добавить',subtract:'Вычесть'},'set')}
+ <label>Сумма, ₽<input name="rub" required inputmode="decimal" autocomplete="off" placeholder="0,00" autofocus></label>
+ <label style="grid-column:1/-1">Комментарий<input name="note" maxlength="200" placeholder="Необязательно"></label>
+ <output class="full" aria-live="polite"></output></div><p class="muted">Изменится только остаток копилки. Выручка, расходы и налоги останутся прежними.</p>
+ <div class="actions"><button type="button" class="btn secondary">Отмена</button><button class="btn" type="submit" disabled>Сохранить</button></div></form>`;
+ const form=d.querySelector('form'),el=form.elements,save=d.querySelector('[type=submit]'),result=d.querySelector('output');
+ let busy=false;
+ function update(){
+  const delta=walletDelta(el.mode.value,el.rub.value,before);
+  save.disabled=busy||delta===null;
+  result.textContent=delta===null?(el.rub.value?'Проверьте сумму и доступный остаток':''):'Станет '+M(before+delta)+' ('+(delta>0?'+':'')+M(delta)+')';
+  return delta;
+ }
+ form.oninput=update;form.onchange=update;
+ d.querySelector('[type=button]').onclick=()=>d.close();
+ d.onclose=()=>d.remove();
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const delta=update();if(busy||delta===null||!isManagerRole())return;
+  busy=true;save.disabled=true;
+  try{await KrugCloudState.adjustWallet({wallet:key,version,id,delta,note:el.note.value.trim()});d.close()}
+  catch(err){result.textContent=err.message;busy=false;save.disabled=false}
+ };
+ document.body.append(d);d.showModal();
+});
+function overview(editable=false){
  const l=ledger(),due=l.taxes-l.paid;
- return `<section class="card section"><h2>Остатки на сегодня</h2><div class="k11">${Object.entries(l.balances).map(([k,v])=>financeMetric(F.wallets[k],v/100)).join('')}${financeMetric('Резерв исполнителей',l.reserve/100)}${financeMetric('Сертификаты и бонусы',l.cert/100)}${financeMetric('НПД к уплате',due/100,'Начислено '+M(l.taxes)+' · в резерве '+M(Math.max(0,l.held-l.paid))+' · оплачено '+M(l.paid))}</div>
+ return `<section class="card section"><h2>Остатки на сегодня</h2><div class="k11">${Object.entries(l.balances).map(([k,v])=>editable?`<div class="wallet-item">${financeMetric(F.wallets[k],v/100)}<button class="link-button" data-wallet-edit="${k}" aria-label="Изменить остаток · ${F.wallets[k]}">Изменить</button></div>`:financeMetric(F.wallets[k],v/100)).join('')}${financeMetric('Резерв исполнителей',l.reserve/100)}${financeMetric('Сертификаты и бонусы',l.cert/100)}${financeMetric('НПД к уплате',due/100,'Начислено '+M(l.taxes)+' · в резерве '+M(Math.max(0,l.held-l.paid))+' · оплачено '+M(l.paid))}</div>
  <div class="actions"><button class="btn" data-tax11 ${due<=0?'disabled':''}>Оплатить налог</button><button class="btn secondary" data-wage11>Выдать зарплату</button></div></section>`;
 }
 let sheetStatus='Синхронизация не проверена',syncing=false,retry=false;
@@ -190,7 +234,7 @@ function redemptionForm(f,old){
 }
 
 const originalBudget=renderBudget,originalPayouts=renderPayouts,originalReports=renderReports;
-renderBudget=()=>isManagerRole()?overview()+reports():originalBudget();
+renderBudget=()=>isManagerRole()?overview(true)+walletHistory()+reports():originalBudget();
 renderPayouts=()=>isManagerRole()?overview()+reports():originalPayouts();
 renderReports=()=>isManagerRole()?reports()+originalReports():originalReports();
 renderPayoutSettings=renderDistributionSettings=settings;
