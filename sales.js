@@ -147,13 +147,93 @@ const cal=renderCalendarBooking;renderCalendarBooking=function(b){let html=cal(b
 // Filter only booking selectors, not payment or settings catalogs.
 const allCatalog=catalogServices,allGroups=catalogGroups;
 function bookingOnly(fn){return function(...args){const services=allCatalog();const existing=state.bookings.find(b=>b.id===editingBookingId);const filtered=services.filter(s=>!remote(s)||s.id===existing?.serviceId);catalogServices=()=>filtered;catalogGroups=()=>allGroups().filter(g=>filtered.some(s=>s.categoryId===g.id));try{return fn.apply(this,args);}finally{catalogServices=allCatalog;catalogGroups=allGroups;}};}
+function availableExtras(){
+ return allCatalog().filter(s=>s.active!==false&&!remote(s)&&!isMixService(s));
+}
+function extraRow(line={}){
+ const services=availableExtras();
+ if(line.serviceId&&!services.some(x=>x.id===line.serviceId))return `<div class="extra-row"><span>${esc(line.service)} · недоступна</span><button type="button" class="link-button" data-extra-remove>Убрать</button></div>`;
+ const s=services.find(x=>x.id===line.serviceId)||services[0];
+ if(!s)return '';
+ const hourly=s.pricingType==='hourly';
+ const hours=hourly?bookingDurationMinutes(line)/60:1;
+ return `<div class="extra-row"><label>Услуга<select data-extra-service>${services.map(x=>`<option value="${esc(x.id)}" ${x.id===s.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+ <label>Длительность${hourly?`<select data-extra-hours>${Array.from({length:s.extraHourPrice!=null?24:8},(_,i)=>`<option value="${i+1}" ${hours===i+1?'selected':''}>${i+1} ч</option>`).join('')}</select>`:`<span>${esc(s.duration)}</span>`}</label>
+ <label>Цена, ₽<input type="number" min="0" step=".01" data-extra-sum ${hourly||serviceFieldLocks(s).price?'readonly':''} value="${Number(line.base??s.price??0)}"></label><button type="button" class="link-button" data-extra-remove aria-label="Убрать услугу">✕</button></div>`;
+}
+function extraForm(b){
+ if(!availableExtras().length&&!b?.studioLines?.length)return '';
+ return `<div class="field full studio-extras"><div data-extra-list>${(b?.studioLines||[]).slice(1).map(extraRow).join('')}</div><button type="button" class="link-button" data-extra-add>+ Услуга студии</button><input type="hidden" name="extraStudio" value="${esc(JSON.stringify((b?.studioLines||[]).slice(1)))}"><strong data-extra-total>${b?.studioLines?.length?'Всего '+esc(b.duration)+' · '+money(b.amount):''}</strong></div>`;
+}
+function extraQuote(item,old){
+ const s=serviceById(item.serviceId);
+ if(!s||remote(s)||s.active===false)throw Error('Проверьте дополнительную услугу');
+ const hourly=s.pricingType==='hourly',h=Number(item.hours);
+ const duration=hourly?hourlyDurationLabel(h):s.duration;
+ const same=old?.serviceId===s.id&&old.duration===duration;
+ const base=hourly?(same?old.base:calculateHourlyServicePrice(s,h).totalPrice):serviceFieldLocks(s).price?(same?old.base:s.price):Number(item.base);
+ if(!duration||!Number.isFinite(Number(base))||base<0||base>10000000)throw Error('Проверьте тариф услуги');
+ return {serviceId:s.id,service:s.name,duration,base:Number(base)};
+}
+function updateExtras(f){
+ const root=f?.querySelector('.studio-extras');if(!root)return;
+ const e=f.elements,old=state.bookings.find(b=>b.id===e.id?.value);
+ try{
+ const items=[...root.querySelectorAll('.extra-row')].map((row,i)=>{
+ const amount=row.querySelector('[data-extra-sum]');if(!amount)throw Error('Уберите недоступную услугу');
+ const item={serviceId:row.querySelector('select').value,hours:row.querySelector('[data-extra-hours]')?.value||1,base:amount.value};
+ const q=extraQuote(item,old?.studioLines?.[i+1]);if(amount.readOnly)amount.value=q.base;
+ return {...q,hours:item.hours};
+ });
+ e.extraStudio.value=JSON.stringify(items);
+ const total=items.reduce((a,x)=>a+bookingDurationMinutes(x),Number(e.actualMinutes?.value)||bookingDurationMinutes({duration:e.duration.value}));
+ const base=items.reduce((a,x)=>a+x.base,Number(e.actualPrice?.value||e.amount.value));
+ const amount=Studio11.terms(Object.fromEntries(new FormData(f)),old,base).amount+Number(e.bookingTipAmount?.value||0);
+ root.querySelector('[data-extra-total]').textContent=items.length?'Всего '+(total/60).toLocaleString('ru-RU')+' ч · '+money(amount):'';
+ const hint=f.querySelector('[data-fin11] output');if(hint)hint.hidden=!!items.length;
+ if(f.id==='bookingModalForm')updateBookingConflictWarning();
+ }catch(err){root.querySelector('[data-extra-total]').textContent=err.message;e.extraStudio.value='invalid'}
+}
+document.addEventListener('click',ev=>{
+ const btn=ev.target.closest?.('[data-extra-add],[data-extra-remove]');if(!btn)return;
+ const f=btn.form;
+ if(btn.hasAttribute('data-extra-add'))f.querySelector('[data-extra-list]').insertAdjacentHTML('beforeend',extraRow());
+ else btn.closest('.extra-row').remove();
+ updateExtras(f);
+});
+for(const event of ['change','input'])document.addEventListener(event,ev=>{
+ const el=ev.target,f=el.form;if(!f?.elements?.extraStudio)return;
+ if(event==='change'&&el.matches('[data-extra-service]'))el.closest('.extra-row').outerHTML=extraRow({serviceId:el.value});
+ queueMicrotask(()=>updateExtras(f));
+},true);
+document.addEventListener('submit',ev=>{if(ev.target.elements?.extraStudio)updateExtras(ev.target)},true);
+function applyExtras(data,old,result){
+ if(!data.extraStudio)return;
+ if(data.extraStudio==='invalid')throw Error('Проверьте дополнительные услуги');
+ const extras=JSON.parse(data.extraStudio).map((x,i)=>extraQuote(x,old?.studioLines?.[i+1]));
+ if(!extras.length){delete result.studioLines;return}
+ const first={serviceId:result.serviceId,service:result.service,duration:result.duration,base:result.fin11?.base??Number(result.amount)};
+ const lines=[first,...extras];
+ const minutes=lines.reduce((n,x)=>n+bookingDurationMinutes(x),0);
+ if(minutes>1440)throw Error('Сессия не может быть длиннее суток');
+ const base=lines.reduce((n,x)=>n+Math.round(x.base*100),0)/100;
+ const a=Studio11.terms(data,old,base);
+ let sum=0;
+ for(const [i,x] of lines.entries()){
+  const cents=(base?Math.round(lines.slice(0,i+1).reduce((n,l)=>n+l.base,0)/base*a.amount*100):0)-sum;
+  x.amount=cents/100;sum+=cents;
+ }
+ result.studioLines=lines;result.duration=minutes%60?minutes+' мин':hourlyDurationLabel(minutes/60);result.amount=a.amount;result.fin11=a;
+ result.service=result.serviceName=lines.map(x=>x.service).join(' + ');
+}
+
 function withTipForm(fn){return function(...args){
  let html=fn.apply(this,args);
  const current=state.bookings.find(b=>b.id===editingBookingId);
  if(!current||sessionPhase(current)==='before')html=html.replace(/<select name="status">[\s\S]*?<\/select>/,part=>part.replace(/<option value="(?:в процессе|завершено|отменено)"[^>]*>[^<]*<\/option>/g,''));
  if(!allowed()||args[0]?.saleKind==='remote')return html;
  const old=state.bookings.find(b=>b.id===editingBookingId)?.bookingTip||{};
- const fields=Studio11.fields(current||{})+`<details class="field full booking-tip-fields" ${old.amount?'open':''}><summary>Чаевые</summary><label>Сумма, ₽<input type="number" min="0" max="1000000" step="0.01" name="bookingTipAmount" value="${Number(old.amount)||0}"></label></details>`;
+ const fields=extraForm(current)+Studio11.fields(current||{})+`<details class="field full booking-tip-fields" ${old.amount?'open':''}><summary>Чаевые</summary><label>Сумма, ₽<input type="number" min="0" max="1000000" step="0.01" name="bookingTipAmount" value="${Number(old.amount)||0}"></label></details>`;
  return html.replace(/(<div class="field full">\s*<label>Комментарий<\/label>)/,fields+'$1');
 };}
 renderBookingModal=withTipForm(bookingOnly(renderBookingModal));renderBookingForm=withTipForm(bookingOnly(renderBookingForm));
@@ -177,10 +257,12 @@ const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=servic
  }
  if(data.outcome)result.sessionOutcome=data.outcome;
  if(allowed()&&data.pay11){
-  const base=old?.fin11&&Number(result.amount)===old.amount&&Number(data.amount)===old.amount?old.fin11.base:result.amount;
+  const base=!old?.studioLines&&old?.fin11&&Number(result.amount)===old.amount&&Number(data.amount)===old.amount?old.fin11.base:result.amount;
   result.fin11=Studio11.terms(data,old,base);
   result.amount=result.fin11.amount;
  }
+ if(data.extraStudio)applyExtras(data,old,result);
+ else if(old?.studioLines?.length)throw Error('Для изменения составной записи откройте её с правами администратора');
  if(allowed()&&data.bookingTipAmount!==undefined){
  const amt=round(data.bookingTipAmount||0),percent=0;
  if(!Number.isFinite(amt)||amt<0||amt>1000000||!Number.isInteger(percent)||percent<0||percent>100||amt>0&&percent>0&&!result.employeeId)throw Error('Проверьте сумму чаевых и процент сотрудника.');

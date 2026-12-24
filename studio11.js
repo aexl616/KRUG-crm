@@ -42,6 +42,15 @@ function ledger(){
   const tip=actual.find(x=>x.tipBookingId&&x.tipBookingId===p.bookingId);
   const a=p.fin11||b.fin11||{};
   const id=p.employeeId||b.employeeId;
+  if(b.studioLines?.length&&p.bookingId){
+   for(const [i,line] of b.studioLines.entries()){
+    const item={...p,...line};
+    const o=F.calculate({...item,...a,amount:line.amount,tip:i?0:tip?.amount,method:a.method||p.method,performer:F.partner(id,p.employee||b.employee)||id,hours:bookingDurationMinutes(line)/60});
+    taxes+=o.tax||0;held+=o.held;
+    entries.push({p:item,a:{...a,base:line.base},o});
+   }
+   continue;
+  }
   const o=F.calculate({...p,...a,amount:p.amount,tip:tip?.amount,method:a.method||p.method,performer:F.partner(id,p.employee||b.employee)||id,hours:bookingDurationMinutes(b)/60});
   taxes+=o.tax||0;held+=o.held;
   if(p.saleKind==='certificate'||p.saleKind==='certExtra'){

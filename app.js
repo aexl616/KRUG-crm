@@ -2717,8 +2717,8 @@ function renderBookingModal() {
   const employeeOptions = bookingEmployeeOptions(booking.id ? booking.employee : "");
   const status = booking.status || generalSettings().defaultBookingStatus;
   const fieldLocks = serviceFieldLocks(service);
-  const durationValue = booking.id ? booking.duration : service.duration || defaultDuration();
-  const amountValue = booking.id ? booking.amount : service.pricingType==='hourly' ? calculateHourlyServicePrice(service,1).totalPrice : service.price || 0;
+  const durationValue = booking.id ? (booking.studioLines?.[0]?.duration??booking.duration) : service.duration || defaultDuration();
+  const amountValue = booking.id ? (booking.studioLines?.[0]?.base??booking.amount) : service.pricingType==='hourly' ? calculateHourlyServicePrice(service,1).totalPrice : service.price || 0;
   const conflictDraft = {
     ...booking,
     employeeId: booking.employeeId || filteredEmployee?.id || employeeOptions[0]?.id || "",
@@ -2812,6 +2812,11 @@ function renderBookingModal() {
   `;
 }
 
+function combinedMinutes(duration,extras){
+  const first=bookingDurationMinutes({duration});
+  if(!extras||extras==='invalid')return first;
+  return JSON.parse(extras).reduce((n,x)=>n+bookingDurationMinutes(x),first);
+}
 function updateBookingConflictWarning() {
   const form = document.querySelector("#bookingModalForm");
   const warning = document.querySelector("#bookingConflictWarning");
@@ -2822,7 +2827,7 @@ function updateBookingConflictWarning() {
     id: data.id,
     date: data.date,
     time: data.time,
-    duration: data.duration,
+    duration: combinedMinutes(data.duration,data.extraStudio)+' мин',
     employeeId: data.employeeId,
     employee: employee?.name || "",
     status: data.status
@@ -2990,8 +2995,8 @@ function renderBookingForm() {
   if (booking.id && !selectableBookingServices.some(item=>item.id===selectedServiceItem.id)) selectableBookingServices.unshift(selectedServiceItem);
   const priceRule = servicePriceRule(selectedService);
   const fieldLocks = serviceFieldLocks(selectedServiceItem);
-  const amountValue = booking.id ? booking.amount : selectedServiceItem.pricingType==='hourly' ? calculateHourlyServicePrice(selectedServiceItem,1).totalPrice : selectedServiceItem.price || '';
-  const durationValue = booking.id ? booking.duration : selectedServiceItem.duration || defaultDuration();
+  const amountValue = booking.id ? (booking.studioLines?.[0]?.base??booking.amount) : selectedServiceItem.pricingType==='hourly' ? calculateHourlyServicePrice(selectedServiceItem,1).totalPrice : selectedServiceItem.price || '';
+  const durationValue = booking.id ? (booking.studioLines?.[0]?.duration??booking.duration) : selectedServiceItem.duration || defaultDuration();
   const defaultUser = studioEngineer()?.name || "";
   const employeeOptions = bookingEmployeeOptions(booking.id ? booking.employee : "");
 
@@ -4000,7 +4005,9 @@ function renderBars(entries) {
 }
 
 function bookingFromForm(data) {
-  const existing = state.bookings.find((booking) => booking.id === data.id);
+  const stored = state.bookings.find((booking) => booking.id === data.id);
+  const primary=stored?.studioLines?.[0];
+  const existing=primary?{...stored,...primary,amount:primary.base,serviceName:primary.service}:stored;
   const service = serviceById(data.serviceId) || serviceByName(data.service) || {};
   const fieldLocks = serviceFieldLocks(service);
   const forcedEngineer = existing || (isManagerRole() && state.users.some(u=>u.id===data.employeeId && u.active!==false)) ? null : studioEngineer();
@@ -4118,6 +4125,7 @@ function paymentFromBooking(booking) {
     id: crypto.randomUUID(),
     date: booking.date,
     client: booking.clientName || booking.client,
+    clientId: booking.clientId,
     service: serviceName,
     serviceId: booking.serviceId,
     mixing: booking.mixing || null,

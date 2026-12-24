@@ -121,3 +121,10 @@ dialog.wallet-editor{width:min(460px,94vw);max-height:90dvh;padding:22px;color:#
 .wallet-editor::backdrop{background:#000a}
 .wallet-editor .actions{display:flex;gap:10px;justify-content:flex-end}
 .wallet-editor input,.wallet-editor select{font-size:16px}
+.studio-extras{display:grid;gap:8px;min-width:0}
+.studio-extras .link-button{color:#ff885d;justify-self:start;min-height:36px}
+.studio-extras strong{color:#ffaf87;font-size:14px}
+.extra-row{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:8px;padding:12px 0;border-top:1px solid #343538}
+.extra-row label{display:grid;gap:6px;min-width:0;font-size:13px}
+.extra-row input,.extra-row select{min-width:0;width:100%}
+@media(max-width:600px){.extra-row{grid-template-columns:1fr 1fr 36px}.extra-row label:first-child{grid-column:1/-1}}
