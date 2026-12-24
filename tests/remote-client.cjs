@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const sales=fs.readFileSync(require.resolve('../sales.js'),'utf8'),app=fs.readFileSync(require.resolve('../app.js'),'utf8');
+const state={clients:[],payments:[]};
+const ctx={state,crypto:require('node:crypto')};
+vm.runInNewContext(app.slice(app.indexOf('function normalizedPhone'),app.indexOf('function findClient('))+sales.slice(sales.indexOf('function newSaleClient'),sales.indexOf('function dialog(')),ctx);
+const data={certName:'  Клиент  ',certTelegram:' @test_123 '};
+const client=ctx.newSaleClient(data,'2026-12-25');
+assert.equal(client.name,'Клиент');assert.equal(client.telegram,'@test_123');
+assert.equal(state.clients.length,0);
+state.clients.push(client);
+assert.throws(()=>ctx.newSaleClient({...data,certName:'Другой',certTelegram:'TEST_123'}),/уже есть/);
+assert.throws(()=>ctx.newSaleClient({...data,certName:'   '}),/имя/);
+assert.throws(()=>ctx.newSaleClient({...data,certTelegram:'@@oops'}),/Telegram/);
+assert.equal(ctx.newSaleClient({certName:'Новый',certTelegram:''}).telegram,'');
+assert.equal(state.clients.length,1);
