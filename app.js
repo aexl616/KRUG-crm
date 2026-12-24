@@ -717,12 +717,19 @@ function canViewFinancialWarnings() {
   return isManagerRole();
 }
 
+function settingsReadOnly() {
+  const restricted = '56520b97-4643-4bc2-bf6b-da1feb58dd9f';
+  if(currentUser()?.id === restricted) return true;
+  try { return JSON.parse(sessionStorage.getItem('krug-crm-session-user-v1') || 'null')?.id === restricted; }
+  catch { return false; }
+}
+
 function canEditSettings() {
-  return isManagerRole();
+  return isManagerRole() && !settingsReadOnly();
 }
 
 function canManageEmployees() {
-  return isManagerRole();
+  return canEditSettings();
 }
 
 function canViewFinance() {
@@ -3790,7 +3797,8 @@ function renderReports() {
 }
 
 function renderSettings() {
-  if (!canEditSettings()) return "";
+  if (!isManagerRole()) return "";
+  const locked = settingsReadOnly();
   const tabs = [
     ["services", "Каталог услуг"],
     ["employees", "Сотрудники"],
@@ -3805,6 +3813,7 @@ function renderSettings() {
       <div class="settings-tabs">
         ${tabs.map(([key, label]) => `<button class="${settingsTab === key ? "active" : ""}" data-settings-tab="${key}">${label}</button>`).join("")}
       </div>
+      ${locked ? '<p class="muted">Настройки доступны только для просмотра</p><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">' : ''}
       ${settingsTab === "services" ? renderServiceSettings() : ""}
       ${settingsTab === "employees" ? renderEmployeeSettings() : ""}
       ${settingsTab === "payouts" ? renderPayoutSettings() : ""}
@@ -3812,6 +3821,7 @@ function renderSettings() {
       ${settingsTab === "general" ? renderGeneralSettings() : ""}
       ${settingsTab === "profile" ? renderProfileSettings() : ""}
       ${settingsTab === "access" ? renderAccessSettings() : ""}
+      ${locked ? '</fieldset>' : ''}
     </section>
   `;
 }

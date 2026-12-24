@@ -110,7 +110,7 @@ function settings(){
  return `<form class="card section" id="rules11"><h2>Финансовая модель</h2><div class="k11">${Object.entries(rules()).map(([k,v])=>`<label class="sale-field">${labels[k]}<input name="${k}" type="number" step=".01" required min="0" value="${Number(v)}"></label>`).join('')}</div><button class="btn">Сохранить правила</button></form>`;
 }
 document.addEventListener('submit',e=>{
- if(e.target.id!=='rules11')return;e.preventDefault();if(!isManagerRole())return;
+ if(e.target.id!=='rules11')return;e.preventDefault();if(!canEditSettings())return;
  const r=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,Number(v)]));
  try{F.validate(r)}catch(err){return alert(err.message)}
  state.rules11=[r];saveState();render();

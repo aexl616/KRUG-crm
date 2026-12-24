@@ -27,7 +27,7 @@ function renderDistributionSettings(){
   <details class="f-details"><summary>Добавить кошелёк</summary><form data-settings-section="wallet" class="section"><h3>Новый кошелёк</h3>${settingsInput('name','Название','','text','required')}<p class="muted">Добавится с долей 0%. После добавления задайте доли и сохраните распределение.</p><button class="btn">Добавить кошелёк</button></form></details></section>`;
 }
 function renderGeneralSettings(){
-  if(!canEditSettings())return '';
+  if(!isManagerRole())return '';
   const g=generalSettings(),form=(group,title,content)=>`<form class="card section" data-settings-general="${group}"><h3>${title}</h3><div class="form-grid">${content}</div><button class="btn">Сохранить: ${title}</button></form>`;
   return `${settingsNotice()}<section class="settings-v2"><h2>Общие настройки</h2>
   ${form('studio','Студия',settingsInput('studioName','Название студии',g.studioName,'text','required')+settingsInput('currency','Код валюты',g.currency,'text','pattern="[A-Z]{3}" required')+settingsInput('timezone','Часовой пояс IANA',g.timezone,'text','required')+'<p class="muted full">Валюта меняет формат отображения, не конвертирует суммы. Часовой пояс задаёт «сегодня», часы студии и момент напоминания; сохранённые даты и время сессий не сдвигаются.</p>')}
