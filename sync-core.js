@@ -27,6 +27,31 @@ function mergeSnapshots(base,local,remote){
  }
  return {result,conflicts};
 }
-const api={equal,clone,mergeSnapshots};
+function delta(base,next){
+ const changes={};
+ for(const [key,rows] of Object.entries(next)){
+  const old=base[key]||[];
+  if(equal(old,rows))continue;
+  if(key==='rules11'){changes[key]={replace:rows};continue;}
+  const byId=new Map(old.map(x=>[x.id,x])),ids=new Set(rows.map(x=>x.id));
+  if(![...old,...rows].every(x=>x.id)||ids.size!==rows.length)throw Error('Проверьте идентификаторы записей.');
+  changes[key]={upsert:rows.filter(x=>!equal(x,byId.get(x.id))),remove:old.filter(x=>!ids.has(x.id)).map(x=>x.id)};
+ }
+ return changes;
+}
+function applyDelta(base,changes,allowed){
+ const result=Object.fromEntries(allowed.map(k=>[k,base[k]||[]]));
+ for(const [key,op] of Object.entries(changes)){
+  if(!allowed.includes(key)||key==='walletChanges')throw Error('Недоступная коллекция');
+  if(key==='rules11'&&Array.isArray(op.replace)){result[key]=op.replace;continue;}
+  if(!Array.isArray(op.upsert)||!Array.isArray(op.remove))throw Error('Неверные изменения');
+  const map=new Map(result[key].map(x=>[x.id,x]));
+  for(const id of op.remove)map.delete(id);
+  for(const row of op.upsert){if(!row?.id||typeof row.id!=='string')throw Error('Нет ID');map.set(row.id,row);}
+  result[key]=[...map.values()];
+ }
+ return result;
+}
+const api={equal,clone,mergeSnapshots,delta,applyDelta};
 if(typeof module!=='undefined')module.exports=api;else root.KrugSyncCore=api;
 })(typeof globalThis==='undefined'?this:globalThis);

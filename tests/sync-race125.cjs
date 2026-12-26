@@ -5,11 +5,12 @@ const blank=()=>Object.fromEntries(keys.map(k=>[k,[]]));
 let state=blank(),server=blank(),version=1,events=[],rendered=0,edit=false,blockedFetch=null,pushes=0;
 const storage=new Map([['krug-crm-session-v1','token']]);
 const el=()=>({setAttribute(){},append(){},replaceChildren(){},remove(){}});
-const context={state,window:{KrugSyncCore:syncCore},currentUser:()=>({id:'owner',name:'AE XL'}),currentRole:()=> 'owner',saveState(){},render(){rendered++},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},document:{querySelector:s=>s.includes('modal-backdrop')&&edit?el():null,activeElement:null,createElement:el,createTextNode:s=>s,body:el(),dispatchEvent:e=>events.push(e),addEventListener(){}},CustomEvent:class{constructor(n,v){this.n=n;this.detail=v.detail}},setTimeout,clearTimeout,setInterval:()=>0,confirm:()=>true,console,fetch:async(url,params)=>{
- const {action,expectedVersion,state:sent}=JSON.parse(params.body);
- if(action==='put'){pushes++;if(blockedFetch)await blockedFetch;
+const alerts=[];let fail=false;
+const context={state,alert:s=>alerts.push(s),captureSettingsSnapshots(){},window:{KrugSyncCore:syncCore},currentUser:()=>({id:'owner',name:'AE XL'}),currentRole:()=> 'owner',saveState(){},render(){rendered++},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},document:{querySelector:s=>s.includes('modal-backdrop')&&edit?el():null,activeElement:null,createElement:el,createTextNode:s=>s,body:el(),dispatchEvent:e=>events.push(e),addEventListener(){}},CustomEvent:class{constructor(n,v){this.n=n;this.detail=v.detail}},setTimeout,clearTimeout,setInterval:()=>0,confirm:()=>true,console,fetch:async(url,params)=>{
+ const {action,expectedVersion,changes}=JSON.parse(params.body);
+ if(action==='put'){if(fail)throw Error('offline');pushes++;if(blockedFetch)await blockedFetch;
  if(expectedVersion!==version)return {ok:false,status:409,json:async()=>({ok:false,error:'CRM_STATE_CONFLICT',message:'conflict'})};
- server={...server,...structuredClone(sent)};version++;
+ server={...server,...syncCore.applyDelta(server,changes,keys.slice(0,-1))};version++;
  }
  return {ok:true,status:200,json:async()=>({ok:true,data:{data:structuredClone(server),version,permissions:{read:keys,write:keys.slice(0,-1)}}})};
 }};
@@ -31,6 +32,16 @@ const sleep=n=>new Promise(r=>setTimeout(r,n));
  await sleep(250);state.bookings.push({id:'third'});context.saveState();
  release();blockedFetch=null;
  await sleep(650);assert.equal(server.bookings.length,4);assert(state.bookings.some(b=>b.id==='third'));
+ const form={querySelector:()=>null};let closed=0;
+ const add=()=>context.state.bookings.push({id:'staged',amount:900});
+ fail=true;await sync.submit(form,add,()=>closed++);
+ assert.equal(closed,0);assert(!state.bookings.some(b=>b.id==='staged'));assert(alerts.length);
+ fail=false;blockedFetch=new Promise(r=>release=r);
+ const save=sync.submit(form,add,()=>closed++);
+ await sleep(20);assert.equal(closed,0);assert(!state.bookings.some(b=>b.id==='staged'));
+ release();blockedFetch=null;await save;
+ assert.equal(closed,1);assert.equal(server.bookings.filter(b=>b.id==='staged').length,1);
+ assert.equal(state.bookings.filter(b=>b.id==='staged').length,1);
  // Simultaneous edit of same field stays as unsaved draft, server remains intact.
  server.bookings.find(b=>b.id==='local').amount=1800;version++;
  state.bookings.find(b=>b.id==='local').amount=1500;context.saveState();await sleep(600);

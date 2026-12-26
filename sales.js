@@ -260,6 +260,7 @@ function syncBookingTipPayments(){
   if(existing)state.payments=rows().map(p=>p.tipBookingId===b.id?payment:p);else state.payments.push(payment);
  }
 }
+if(typeof window!=="undefined")window.KrugPrepareTips=syncBookingTipPayments;
 const saleSave=saveState;saveState=function(...args){syncBookingTipPayments();return saleSave.apply(this,args);};
 const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=serviceById(data.serviceId)||serviceByName(data.service),old=state.bookings.find(b=>b.id===data.id);if(remote(s)&&old?.serviceId!==s.id)throw Error('Дистанционные услуги оформляются через «Продажа», не через расписание.');
  const minimum=old&&data.outcome&&data.outcome!=='absent'?KrugHourly.minimumHourlySettlement(s,data.actualMinutes,old,bookingDurationMinutes(old)/60):null;
@@ -496,15 +497,17 @@ function dialog(kind='remote',id='',session=null,draft={}){
   if(!form||editingBookingId!==session.id||!form.elements.outcome)return alert('Откройте расчёт сессии заново.');
   if(payment.saleStatus==='cancelled'||form.elements.outcome.value==='absent')return alert('Проверьте статус продажи и записи.');
   payment.sessionBookingId=session.id;
-  form.pendingSessionSale=payment;form.applyCertificate=applyCertificate;
+  form.saleDone=()=>d.close();form.pendingSessionSale=payment;form.applyCertificate=applyCertificate;
   try{form.requestSubmit();}finally{delete form.pendingSessionSale;delete form.applyCertificate;}
-  if(rows().some(p=>p.id===payment.id))d.close();
+  if(typeof window==='undefined'&&rows().some(p=>p.id===payment.id))d.close();
   return;
  }
  if(old?.sessionBookingId&&kind!=='certificate'&&old.clientId!==payment.clientId)return alert('Продажа привязана к записи. Нельзя менять клиента.');
+ const mutate=()=>{
  applyCertificate?.();
  if(newProfile&&!state.clients.some(c=>c.id===newProfile.id))state.clients.push(newProfile);
- if(old)state.payments=rows().map(p=>p.id===old.id?payment:p);else state.payments.push(payment);saveState();d.close();if(!session)render();};
+ if(old)state.payments=rows().map(p=>p.id===old.id?payment:p);else state.payments.push(payment);};
+ window.KrugCloudState.submit(f,mutate,()=>{d.close();if(!session)render()});};
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-krug-sale],[data-krug-sale-edit]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(b.closest('.krug-more-menu')?.open)b.closest('.krug-more-menu').close();if(b.hasAttribute('data-krug-sale-edit'))dialog('remote',b.dataset.krugSaleEdit);else dialog(b.dataset.krugSale==='certificate'?'certificate':'remote');},true);
 try{render();}catch(e){console.warn('Sales render',e);}

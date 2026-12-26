@@ -69,12 +69,23 @@ module.exports = async function handler(req, res) {
       data = await rpc('krug_studio_clock', {p_session:token,p_args:{
         action, enabled:body.enabled, grace:body.grace, id:body.id
       }});
+    } else if(action==='version'){
+      const snap=await rpc('krug_crm_state_get_session',{p_session:token});
+      data={version:snap.version};
     } else if (action === 'get') {
       data = await rpc('krug_crm_state_get_session', { p_session: token });
     } else if (action === 'put') {
       const expectedVersion = Number(body.expectedVersion);
       if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) return apiError(res, 400, 'INVALID_VERSION');
-      const state = body.state && typeof body.state === 'object' && !Array.isArray(body.state) ? body.state : null;
+      const snap=await rpc('krug_crm_state_get_session',{p_session:token});
+      if(Number(snap.version)!==expectedVersion)return apiError(res,409,'CRM_STATE_CONFLICT','Обновите данные');
+      let state = body.state && typeof body.state === 'object' && !Array.isArray(body.state) ? body.state : null;
+      if(body.changes){
+        try{
+          const allowed=snap.permissions.write.filter(k=>k!=='walletChanges');
+          state=require('../sync-core').applyDelta(snap.data,body.changes,allowed);
+        }catch{return apiError(res,400,'INVALID_CRM_STATE','Проверьте данные операции.')}
+      }
       if(state){
         const engine=require('../krug11');
         try{
@@ -85,8 +96,6 @@ module.exports = async function handler(req, res) {
         }catch{return apiError(res,400,'INVALID_CRM_STATE')}
       }
       if (!state) return apiError(res, 400, 'INVALID_CRM_STATE');
-      const snap=await rpc('krug_crm_state_get_session',{p_session:token});
-      if(Number(snap.version)!==expectedVersion)return apiError(res,409,'CRM_STATE_CONFLICT','Обновите данные');
       if(['owner','admin'].includes(snap.user.role)){
         const issue=require('../krug11').validateLedger({...snap.data,...state,walletChanges:snap.data.walletChanges});
         if(issue)return apiError(res,422,'LEDGER_INVALID',issue);

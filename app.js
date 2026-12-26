@@ -992,6 +992,7 @@ function render() {
   bindCommonEvents();
   bindViewEvents();
   keepActiveMobileTabVisible();
+  window.KrugCloudState?.paint?.();
 }
 
 function keepActiveMobileTabVisible() {
@@ -4594,6 +4595,7 @@ function bindViewEvents() {
     const studioConflicts = studioConflictsForBooking(booking, booking.id);
     if (studioConflicts.some(c=>c.item?.certificateId)) return alert("Это время занято по сертификату.");
     if (studioConflicts.length && !confirm("В это время студия уже занята. Сохранить запись с конфликтом?")) return;
+    const applySaleCertificate=event.target.applyCertificate;
     const sale = event.target.pendingSessionSale;
     if (sale) {
       if (!isManagerRole() || !existingBooking || !canChangeBookingStatus(existingBooking) ||
@@ -4604,6 +4606,7 @@ function bindViewEvents() {
         return;
       }
     }
+    const mutate=()=>{
     const previousStatus = state.bookings.find((item) => item.id === booking.id)?.status;
     if (!data.id) {
       appendStatusHistory(booking, booking.status, "создана запись");
@@ -4617,13 +4620,19 @@ function bindViewEvents() {
     }
     upsertClientFromBooking(booking);
     if (booking.status === "завершено") completeBooking(booking.id);
-    if (sale) { event.target.applyCertificate?.(); state.payments.push(sale); }
+    if (sale) { applySaleCertificate?.(); state.payments.push(sale); }
+    };
+    const finish=()=>{
     selectedBookingId = booking.id;
     bookingModalOpen = false;
     editingBookingId = null;
     bookingSlotDraft = null;
-    saveState();
+
     render();
+      event.target.saleDone?.();
+    };
+    if(typeof window!=='undefined'&&window.KrugCloudState)return window.KrugCloudState.submit(event.target,mutate,finish);
+    mutate();saveState();finish();
   });
 
   document.querySelector("[data-action='completeBookingFromModal']")?.addEventListener("click", () => {
@@ -5086,6 +5095,7 @@ function bindViewEvents() {
     const studioConflicts = studioConflictsForBooking(booking, booking.id);
     if (studioConflicts.some(c=>c.item?.certificateId)) return alert("Это время занято по сертификату.");
     if (studioConflicts.length && !confirm("В это время студия уже занята. Сохранить запись с конфликтом?")) return;
+    const mutate=()=>{
     if (data.id) {
       state.bookings = state.bookings.map((item) => (item.id === data.id ? booking : item));
     } else {
@@ -5095,9 +5105,15 @@ function bindViewEvents() {
     if (booking.status === "завершено") {
       completeBooking(booking.id);
     }
+    };
+    const finish=()=>{
     editingBookingId = null;
-    saveState();
+
     render();
+      event.target.saleDone?.();
+    };
+    if(typeof window!=='undefined'&&window.KrugCloudState)return window.KrugCloudState.submit(event.target,mutate,finish);
+    mutate();saveState();finish();
   });
 
   document.querySelectorAll("[data-client]").forEach((button) => {

@@ -62,7 +62,7 @@
     const notifications = studioNotifications();
     return `<header class="topbar krug-topbar">
       <div class="krug-page-title"><h1>${esc(pageTitle())}</h1><p>${esc(pageSubtitle())}</p></div>
-      <div class="krug-topbar-tools">
+      <div class="krug-topbar-tools"><button type="button" class="krug-icon-button" data-sync130 title="Обновить" aria-label="Обновить">●</button>
         <div class="global-search krug-search"><span>⌕</span><input id="globalSearch" placeholder="Поиск по CRM" value="${esc(globalSearchQuery)}" autocomplete="off"/><div class="global-search-results ${globalSearchQuery?'open':''}" id="globalSearchResults">${globalSearchQuery?renderGlobalSearchResults(globalSearchQuery):''}</div></div>
         <button class="krug-icon-button ${notificationPanelOpen?'active':''}" type="button" data-action="toggleNotifications" title="Уведомления"><span>◌</span>${notifications.length?`<em>${notifications.length}</em>`:''}</button>
         <button class="krug-command-button" type="button" data-action="openCommandPalette" title="Ctrl + K"><span>⌘</span><strong>Быстрый переход</strong><kbd>Ctrl K</kbd></button>

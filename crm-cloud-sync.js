@@ -14,6 +14,28 @@
   const core=window.KrugSyncCore;
   const draftKey=()=> 'krug-crm-pending-v125:'+String(currentUser()?.id||'')+':'+String(currentRole());
   const editing=()=>Boolean(document.querySelector('dialog[open],.modal-backdrop,#bookingForm')||document.activeElement?.closest('form'));
+  let pendingVersion=0,checking=false,lastCheck=0,offline=false,savingForm=false;
+  function paint(){
+    const btn=document.querySelector('[data-sync130]');if(!btn)return;
+    const label=offline?'Нет связи':blocked?'Не сохранено':savingForm||dirty()?'Сохранение…':pendingVersion>cloudVersion?'Есть обновления':!bootstrapped?'Подключение…':'Синхронизировано';
+    btn.style.color=offline||blocked?'#ff6655':savingForm||dirty()?'#ff9933':pendingVersion>cloudVersion?'#6daaff':'#65cd91';
+    btn.title=label+(lastCheck?' · '+new Date(lastCheck).toLocaleTimeString('ru-RU'):'')+' · Обновить';
+    btn.setAttribute('aria-label',btn.title);
+    btn.onclick=()=>{if(editing())return alert('Завершите заполнение формы. Обновления загрузятся после закрытия.');refresh(true)};
+  }
+  async function refresh(full=false){
+    if(!token()||checking||syncing||document.hidden)return;
+    if(!bootstrapped)return bootstrap();
+    checking=true;const g=generation;
+    try{
+      if(!full||editing()||dirty()||blocked){
+        const result=await request('version');if(g!==generation)return;
+        pendingVersion=Number(result.version);
+      }
+      if((full||pendingVersion>cloudVersion)&&!editing()&&!dirty()&&!blocked)await pull();
+      if(g===generation){offline=false;lastCheck=Date.now();}
+    }catch{offline=true}finally{checking=false;paint()}
+  }
   function renderWhenIdle(){
     if(editing()){pendingRender=true;return;}
     pendingRender=false;if(typeof render==='function')render();
@@ -89,7 +111,7 @@
     const auth = token();
     if (!auth) return null;
     const response = await fetch(API_URL, {
-      method:'POST',
+      method:'POST',signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(20000):undefined,
       headers:{'Content-Type':'application/json','Authorization':`Bearer ${auth}`},
       body:JSON.stringify({action,...payload})
     });
@@ -105,7 +127,7 @@
   }
 
   function rememberVersion(version) {
-    cloudVersion = Number(version || 0);
+    cloudVersion = Number(version || 0);offline=false;lastCheck=Date.now();
     sessionStorage.setItem(VERSION_KEY, String(cloudVersion));
   }
 
@@ -136,7 +158,7 @@
         const sent=snapshot(),base=baseline;
         persist();notice('Сохраняем изменения…');
         try{
-          const remote=await request('put',{expectedVersion:cloudVersion,state:sent,updatedBy:actor()});
+          const remote=await request('put',{expectedVersion:cloudVersion,changes:core.delta(base,sent),updatedBy:actor()});
           if(g!==generation||!remote)return false;
           const local=snapshot();absorbRemote(remote);
           const confirmed=remoteWrite(remote.data);
@@ -167,7 +189,7 @@
     finally{if(g===generation){syncing=false;if(dirty()&&!blocked)schedulePush();}}
   }
   function schedulePush() {
-    if(!token()||!bootstrapped||!baseline||!writeCollections.length)return;
+    if(!dirty()||!token()||!bootstrapped||!baseline||!writeCollections.length)return;
     persist();
     if(blocked)return;
     clearTimeout(pushTimer);
@@ -196,7 +218,7 @@
   function reset() {
     const key=String(currentUser()?.id||'')+':'+String(currentRole());
     if(key===ownerKey&&(bootstrapped||booting))return;
-    ownerKey=key;generation++;clearTimeout(pushTimer);pushTimer=null;
+    ownerKey=key;pendingVersion=0;lastCheck=0;generation++;clearTimeout(pushTimer);pushTimer=null;
     overview=null;syncing=false;bootstrapped=false;booting=false;blocked=false;conflicted=false;baseline=null;
     readCollections=[];writeCollections=[];cloudVersion=0;sessionStorage.removeItem(VERSION_KEY);notice('');
     if(token())setTimeout(()=>bootstrap().catch(()=>{}),0);
@@ -210,17 +232,96 @@
     };
   }
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) (bootstrapped ? pull() : bootstrap()).catch(() => {}); });
-  document.addEventListener('krug:cloud-sync', () => (bootstrapped ? pull() : bootstrap()).catch(() => {}));
-  document.addEventListener('krug:crm-auth', reset);
-  setInterval(() => {
-    if (!token()) return;
-    (bootstrapped ? pull({renderAfter:true}) : bootstrap()).catch(() => {});
-  }, 30000);
-  setInterval(() => { if (!bootstrapped && token()) bootstrap().catch(() => {}); if(pendingRender&&!editing())renderWhenIdle(); }, 1000);
+  document.addEventListener('visibilitychange',()=>refresh(true));
+  document.addEventListener('krug:cloud-sync',()=>refresh(true));
+  document.addEventListener('krug:crm-auth',reset);
+  window.addEventListener?.('online',()=>refresh(true));
+  window.addEventListener?.('offline',()=>{offline=true;paint()});
+  setInterval(()=>refresh(false),15000);
+  setInterval(()=>refresh(true),120000);
+  setInterval(()=>{
+    if(!bootstrapped&&token()&&!booting)bootstrap().catch(()=>{});
+    if(pendingRender&&!editing())renderWhenIdle();
+    if(!offline&&pendingVersion>cloudVersion&&!editing()&&!dirty()&&!blocked&&!pushTimer)refresh(true);
+    paint();
+  },1000);
   setTimeout(reset, 100);
 
+  async function submit(form,mutate,finish){
+    if(!token()){mutate();saveState();finish();return;}
+    if(savingForm)return;
+    if(!bootstrapped||blocked||!writeCollections.length)return alert('Сначала дождитесь подключения к CRM или устраните ошибку сохранения.');
+    let ownsLock=false;
+    const g=generation,button=form.querySelector('[type=submit]'),label=button?.textContent;
+    savingForm=true;form.inert=true;if(button)button.textContent='Сохранение…';
+    try{
+      for(let i=0;syncing&&i<220;i++)await new Promise(r=>setTimeout(r,100));
+      if(g!==generation||syncing||blocked)throw Error('Дождитесь синхронизации и повторите.');
+      if(dirty()&&!await push())throw Error('Предыдущее изменение ещё не сохранено.');
+      if(g!==generation||dirty())throw Error('Дождитесь сохранения изменений.');
+      syncing=true;ownsLock=true;
+      const before=snapshot(),original=state;
+      let sent;
+      try{
+        state={...state,...clone(before)};
+        mutate();window.KrugPrepareTips?.();captureSettingsSnapshots();
+        sent=snapshot();
+      }finally{state=original;}
+      let base=baseline,version=cloudVersion,remote;
+      // On an ambiguous response, reconcile IDs before accepting a new submission.
+      if(form.pending130){
+        const latest=await request('get');
+        if(g!==generation)return;
+        const prior=form.pending130;
+        const merged=core.mergeSnapshots(prior.base,prior.sent,remoteWrite(latest.data));
+        if(merged.conflicts.length)throw Error('Проверьте предыдущую попытку в расписании или продажах.');
+        if(core.equal(merged.result,remoteWrite(latest.data))){
+          remote=latest;finish=prior.finish;
+        }
+        delete form.pending130;
+      }
+      for(let i=0;!remote&&i<4;i++){
+        try{
+          if(g!==generation)return;
+          remote=await request('put',{expectedVersion:version,changes:core.delta(base,sent),updatedBy:actor()});
+          break;
+        }catch(err){
+          if(err.code!=='CRM_STATE_CONFLICT'){
+            if(!err.status||err.status>=500){form.pending130={base,sent,finish};offline=true;}
+            throw err;
+          }
+          const latest=await request('get');
+          const next=remoteWrite(latest.data),merged=core.mergeSnapshots(base,sent,next);
+          for(const k of ['bookings','payments']){
+            for(const row of core.delta(base,sent)[k]?.upsert||[]){
+              const old=base[k].find(r=>r.id===row.id);
+              if(old&&!core.equal(old,next[k].find(r=>r.id===row.id)))throw Error('Эту запись уже изменили. Сверьте её с актуальной версией.');
+            }
+          }
+          if(merged.conflicts.length)throw Error('Другой сотрудник изменил эту же запись. Сверьте данные перед повторным сохранением.');
+          sent=merged.result;base=next;version=Number(latest.version);
+        }
+      }
+      if(!remote||g!==generation)throw Error('Сохранение не подтверждено.');
+      absorbRemote(remote);
+      const confirmed=remoteWrite(remote.data),local=snapshot();
+      const merged=core.mergeSnapshots(before,local,confirmed);
+      applySnapshot({...remote.data,...merged.result});baseline=confirmed;
+      if(baseSaveState)baseSaveState();persist();
+      if(merged.conflicts.length)markBlocked('Проверьте одновременные изменения.',true);
+      document.dispatchEvent(new CustomEvent('krug:cloud-state',{detail:{direction:'push',version:cloudVersion,changed:true,read:readCollections,write:writeCollections}}));
+      delete form.pending130;
+      if(button)button.textContent='Сохранено ✓';
+      finish();
+    }catch(e){
+      if(g===generation)alert('Сохранение не подтверждено. '+(e.message||'Проверьте соединение.')+' Форма осталась открытой.');
+    }finally{
+      if(g===generation&&ownsLock){syncing=false;if(dirty()&&!blocked)schedulePush();}
+      savingForm=false;form.inert=false;if(button)button.textContent=label;paint();
+    }
+  }
   window.KrugCloudState = {
+    submit,paint,
     pull, push, bootstrap, reset, renderWhenIdle,
     ready:()=>bootstrapped,
     hasPending:()=>Boolean(dirty()||syncing||blocked),
