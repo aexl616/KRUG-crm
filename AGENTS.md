@@ -303,3 +303,24 @@ The app is deployed on Vercel for testing. Public preview is for UI/UX testing o
 
 Because data is currently stored in localStorage, every tester has their own local data. This is expected until cloud storage/backend is introduced later.
 
+---
+
+## Design Intelligence — Phase 1 (project-local Codex skills)
+
+These instructions apply **only to KRUG CRM** and are mandatory for every patch that changes visible UI: HTML, CSS, layout, typography, spacing, components, responsive behavior, accessibility, UX states, or UI text. They do not apply to backend-only, database-only, infrastructure, or non-visual tasks.
+
+The three project-local skills live in `.agents/skills/` (never `~/.agents/skills/` or global Codex configuration):
+
+1. **Impeccable:** read `.agents/skills/impeccable/SKILL.md`. Use the relevant `critique`, `audit`, `polish`, `layout`, `adapt`, or `harden` playbooks for the requested visual change. Read its `reference/craft-floor.md` before editing UI.
+2. **Superdesign:** read `.agents/skills/superdesign/SKILL.md` and the relevant references. When an explicitly authorized design task calls for its canvas/CLI, use the repo-local skill and follow the required environment, authentication, and initialization checks. Do not silently run login, purchase, global npm installation, remote generation, or redesign; document a missing CLI/login as a limitation. Reading the skill is always required even if its external service cannot run.
+3. **Anti-AI-Slop-UI:** read `.agents/skills/anti-ai-slop-ui/SKILL.md`. Before UI code, state the CRM-specific visual direction, hierarchy/layout plan, and token decisions. Afterward apply its accessibility/review checklists and AI Slop / Distinctiveness rubrics. Its optional `scripts/ui_lint.py` is a heuristic, not the final verdict.
+
+### Visual-patch workflow (required)
+
+- **Before:** classify the UI change; inspect the current KRUG screen, its actual markup/styles and all three skills; choose a concrete, scope-limited direction consistent with the existing KRUG identity. Honor the 4-year rule and the one-patch/one-main-idea philosophy above.
+- **During:** preserve existing behavior and data; use the existing vanilla HTML/CSS/JavaScript stack. Do not introduce a new UI framework, dependency, decorative motion, unrelated features, or a full redesign without an explicit request. Prioritize a recording-studio operator's speed and readability over generic SaaS dashboards.
+- **After:** run applicable Impeccable visual/accessibility checks and Anti-AI-Slop review. Test desktop and mobile layouts (at least 360, 390, and 430px widths where practical), keyboard/focus, touch targets, text overflow, empty/error/loading states, and no loss of actions. Record actual checks and any tools that could not run; never claim an unexecuted check passed.
+- **Scope:** this repo's instructions must never trigger changes to the KRUG Mini App, Telegram bot, pricing, roles, finances, booking rules, database, or API unless the patch explicitly authorizes those changes.
+- **Precedence:** these third-party skills guide design quality but never override the user's patch scope, existing KRUG brand, security restrictions, business requirements, or **the 4-year rule**.
+
+This Phase 1 patch **installs skills and documents the process only**. It must not change CRM UI or runtime behavior. Installation provenance and setup limitations are in `.agents/skills/README.md`.
