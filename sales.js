@@ -248,7 +248,12 @@ renderBookingModal=withTipForm(bookingOnly(renderBookingModal));renderBookingFor
 function syncBookingTipPayments(){
  if(!allowed())return;
  for(const b of state.bookings||[]){
+  if(!b.id)continue;
   const id='booking-tip-'+b.id,existing=rows().find(p=>p.tipBookingId===b.id),t=b.bookingTip;
+  if(b.status!=='завершено'&&rows().some(p=>p.bookingId===b.id)){
+   state.payments=rows().filter(p=>p.bookingId!==b.id);
+   b.paymentCreated=false;b.paymentId='';
+  }
   if(!t&&!existing)continue;
   if(b.status!=='завершено'||!t||Number(t.amount)<=0){if(existing)state.payments=rows().filter(p=>p.tipBookingId!==b.id);continue;}
   const payment=KrugFinance.bookingTipPayment(b,existing,state.settings.distribution);

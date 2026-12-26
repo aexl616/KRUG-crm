@@ -17,6 +17,9 @@ function mapError(error) {
   if (message.includes('SUPABASE_SERVER_SECRET_REQUIRED')) return [503, 'SERVER_SECRET_REQUIRED', 'Серверный доступ к базе ещё не настроен.'];
   if (message.includes('CRM_SESSION_INVALID')) return [401, 'CRM_SESSION_INVALID', 'Сессия истекла. Войди снова.'];
   if (message.includes('CRM_FORBIDDEN')) return [403, 'CRM_FORBIDDEN', 'У этой роли нет прав менять общую базу.'];
+  if(message.includes('spent points'))return [422,'LEDGER_INVALID','Клиент уже потратил бонусы. Проверьте его баланс.'];
+  if(message.includes('reopen before'))return [422,'LEDGER_INVALID','Сначала верните запись в работу, чтобы отменить старые бонусы.'];
+  if(message.includes('linked payments'))return [422,'LEDGER_INVALID','У записи остались связанные оплаты. Обратитесь к администратору.'];
   if (message.includes('INVALID_CRM_STATE')) return [400, 'INVALID_CRM_STATE', 'Состояние CRM повреждено.'];
   if (message.includes('CRM_STATE_TOO_LARGE')) return [413, 'CRM_STATE_TOO_LARGE', 'Объём данных CRM слишком большой для синхронизации.'];
   if (message.includes('CRM_STATE_CONFLICT')) {
@@ -51,6 +54,10 @@ module.exports = async function handler(req, res) {
     let data;
     if(action==='walletAdjust'){
       if(!UUID_RE.test(body.id)||!Number.isSafeInteger(body.delta)||!Number.isSafeInteger(body.version)||typeof body.note!=='string'||typeof body.wallet!=='string')return apiError(res,400,'INVALID_CRM_STATE');
+      const snap=await rpc('krug_crm_state_get_session',{p_session:token});
+      if(!['admin','owner'].includes(snap.user.role))return apiError(res,403,'CRM_FORBIDDEN');
+      const issue=require('../krug11').validateLedger({...snap.data,walletChanges:[...(snap.data.walletChanges||[]),{wallet:body.wallet,delta:body.delta}]});
+      if(issue)return apiError(res,422,'LEDGER_INVALID',issue);
       data=await rpc('krug_wallet_adjust',{p_session:token,p_version:body.version,p_id:body.id,p_wallet:body.wallet,p_delta:body.delta,p_note:body.note});
     } else if(action==='receipts11'){
       const snapshot=await rpc('krug_crm_state_get_session',{p_session:token});
@@ -78,6 +85,12 @@ module.exports = async function handler(req, res) {
         }catch{return apiError(res,400,'INVALID_CRM_STATE')}
       }
       if (!state) return apiError(res, 400, 'INVALID_CRM_STATE');
+      const snap=await rpc('krug_crm_state_get_session',{p_session:token});
+      if(Number(snap.version)!==expectedVersion)return apiError(res,409,'CRM_STATE_CONFLICT','Обновите данные');
+      if(['owner','admin'].includes(snap.user.role)){
+        const issue=require('../krug11').validateLedger({...snap.data,...state,walletChanges:snap.data.walletChanges});
+        if(issue)return apiError(res,422,'LEDGER_INVALID',issue);
+      }
       data = await rpc('krug_crm_state_put_session', {
         p_session: token,
         p_expected_version: expectedVersion,

@@ -57,6 +57,92 @@ function calculate(o){
  return {operations,gross,tax,held,base,guide,lead,fee,left,shares,credits,roles,reserve,external,review:!known||!o.category||fee>0&&!o.performer||left<0};
 }
 function discounted(total,category,r=defaults){return (cents(total)-pct(cents(total),['ref','signed'].includes(category)?r[category]:0))/100}
-const api={walletId,defaults,wallets,partner,calculate,discounted,validate,model};
+function ledger(state,bookingDurationMinutes){
+ const F=api;
+ const entries=[],balances=Object.fromEntries(Object.keys(F.wallets).map(k=>[k,0]));
+ let taxes=0,held=0,paid=0,reserve=0,cert=0;
+ const actual=state.payments.filter(p=>p.salePaid!==false&&p.saleStatus!=='cancelled');
+ for(const p of actual){
+  if(p.tipBookingId)continue;
+  const b=state.bookings.find(x=>x.id===p.bookingId)||{};
+  const tip=actual.find(x=>x.tipBookingId&&x.tipBookingId===p.bookingId);
+  const a=p.fin11||b.fin11||{};
+  const id=a.external12?'out':p.employeeId||b.employeeId;
+  if(b.studioLines?.length&&p.bookingId){
+   for(const [i,line] of b.studioLines.entries()){
+    const item={...p,...line,line12:i};
+    const o=F.calculate({...item,...a,amount:line.amount,tip:i?0:tip?.amount,method:a.method||p.method,performer:a.artist12||(id==='out'?'out':F.partner(id,p.employee||b.employee)||id),hours:bookingDurationMinutes(line)/60});
+    taxes+=o.tax||0;held+=o.held;
+    entries.push({p:item,a:{...a,base:line.base},o});
+   }
+   continue;
+  }
+  const o=F.calculate({...p,...a,amount:p.amount,tip:tip?.amount,method:a.method||p.method,performer:a.artist12||(id==='out'?'out':F.partner(id,p.employee||b.employee)||id),hours:bookingDurationMinutes(b)/60});
+  taxes+=o.tax||0;held+=o.held;
+  if(p.saleKind==='certificate'||p.saleKind==='certExtra'){
+   cert+=o.gross-o.held;
+   entries.push({p,a,o:{...o,roles:[],shares:{},left:0,reserve:0,external:0,review:o.tax===null}});
+   continue;
+  }
+  entries.push({p,a,o});
+ }
+ for(const p of actual.filter(p=>p.redemption)){
+  for(const item of p.redemption.lines){
+   const o=F.calculate(item);cert-=o.gross-o.held;
+   entries.push({p:{...item,id:p.id,line12:p.redemption.lines.indexOf(item),date:p.redemption.date,client:p.client},a:item,o});
+  }
+ }
+ for(const {o} of entries){
+  reserve+=o.reserve;
+  if(o.review&&o.tax===null){reserve+=o.gross-o.reserve;continue}
+  for(const k in o.shares)balances[k]+=o.credits[k];
+ }
+ for(const e of state.expenses){
+  if(e.tax11)paid+=Math.round(e.amount*100);
+  else balances.common-=Math.round(e.amount*100);
+ }
+ for(const p of state.payouts)if(!p.status||p.status==='Выплачено'){
+  const k=p.wallet11||F.partner(p.employeeId,p.employee);
+  if(k)balances[k]-=Math.round(p.amount*100);
+ }
+ for(const row of state.walletChanges||[])if(Object.hasOwn(balances,row.wallet)&&Number.isSafeInteger(row.delta))balances[row.wallet]+=row.delta;
+ balances.common-=Math.max(0,paid-held);
+ return {entries,balances,taxes,held,paid,reserve,cert};
+}
+function validateLedger(state){
+ const minutes=b=>{
+  const d=String(b.duration||'1').replace(',','.');
+  const n=Number(d.match(/[0-9.]+/)?.[0]||1);
+  return /мин/.test(d)||(/^\d+$/.test(d)&&n>24)?n:n*60;
+ };
+ const l=ledger(state,minutes),due=new Map(),paid=new Set();
+ for(const {p,o} of l.entries){
+  if(o.left<0)return 'Стоимость не покрывает начисления.';
+  for(const x of o.roles)if(x.status==='К выплате')due.set(JSON.stringify([p.id||p.clientId,p.line12||0,x.role]),x.value);
+ }
+ for(const e of state.expenses)if(e.out12){
+  if(paid.has(e.out12)||due.get(e.out12)!==cents(e.amount))return 'Изменение затрагивает уже оплаченную работу аутсорса. Проверьте выплату.';
+  paid.add(e.out12);
+ }
+ if(l.paid>l.taxes)return 'Сумма уплаченного налога превысит начисления.';
+ for(const [k,v] of due)if(!paid.has(k))l.balances.common-=v;
+ for(const [k,v] of Object.entries(l.balances))if(v<0)return 'В копилке «'+wallets[k]+'» не хватит '+(-v/100).toFixed(2)+' ₽. Проверьте выплаты и резервы.';
+ const ids=new Set();
+ for(const p of state.payments){
+  if(p.bookingId||p.tipBookingId){
+   if(p.salePaid===false||p.saleStatus==='cancelled')return 'Отмените оплату через запись.';
+   const b=state.bookings.find(b=>b.id===(p.bookingId||p.tipBookingId));
+   const key=(p.tipBookingId?'tip':'base')+(p.bookingId||p.tipBookingId);
+   if(ids.has(key)||!b||b.status!=='завершено'||cents(p.amount)!==cents(p.tipBookingId?b.bookingTip?.amount:b.amount))return 'Оплата расходится с бронью. Исправьте сумму в самой записи.';
+   ids.add(key);
+  }
+  if(p.saleKind==='certExtra'&&!state.payments.some(c=>c.redemption&&p.id==='extra-'+c.id))return 'Доплата привязана к сертификату.';
+ }
+ if(state.bookings.some(b=>b.status==='завершено'&&!ids.has('base'+b.id)))return 'Нельзя отдельно удалить оплату завершённой сессии.';
+ if(state.bookings.some(b=>b.status==='завершено'&&b.bookingTip?.amount>0&&!ids.has('tip'+b.id)))return 'Удалите чаевые через запись.';
+ return '';
+}
+
+const api={ledger,validateLedger,walletId,defaults,wallets,partner,calculate,discounted,validate,model};
 if(typeof module!=='undefined')module.exports=api;else root.Krug11=api;
 })(globalThis);

@@ -4185,26 +4185,9 @@ function deleteBookingSafely(bookingId) {
   const linkedPayments = state.payments.filter((payment) =>
     payment.bookingId === bookingId || (booking.paymentId && payment.id === booking.paymentId)
   );
-  const linkedPaymentIds = new Set(linkedPayments.map((payment) => payment.id));
-  const message = linkedPayments.length
-    ? "У этой записи есть связанный платёж. Удалить только запись? Платёж останется в финансах."
-    : "Удалить запись?";
-  if (!confirmBookingPhrase(booking, "УДАЛИТЬ", message)) return false;
-
-  if (linkedPayments.length) {
-    const marker = "Исходная запись удалена";
-    state.payments = state.payments.map((payment) =>
-      linkedPaymentIds.has(payment.id)
-        ? {
-            ...payment,
-            comment: String(payment.comment || "").includes(marker)
-              ? payment.comment
-              : `${payment.comment || "Запись завершена"} · ${marker}`
-          }
-        : payment
-    );
-  }
-
+  const message=linkedPayments.length?'Запись, её оплата, чаевые и начисленные бонусы будут отменены. Отдельные продажи сохранятся.':'Удалить запись?';
+  if(!confirmBookingPhrase(booking,"УДАЛИТЬ",message))return false;
+  state.payments=state.payments.filter(p=>!linkedPayments.includes(p)&&p.tipBookingId!==bookingId);
   state.bookings = state.bookings.filter((item) => item.id !== bookingId);
   if (selectedBookingId === bookingId) selectedBookingId = null;
   return true;

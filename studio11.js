@@ -36,57 +36,7 @@ function preview(e){
  box.querySelector('output').textContent='К оплате '+M(o.gross)+o.roles.filter(x=>x.id==='out').map(x=>' · Аутсорс '+x.role+' '+M(x.value)).join('')+' · скидка '+money(a.base-a.amount)+' · НПД '+M(o.tax)+(d.category11?' · сопровождение '+M(o.guide)+' · привлечение '+M(o.lead)+' · исполнитель '+M(o.fee)+' · операционка '+M(o.operations||o.roles.find(x=>x.role==='Операционка')?.value||0)+' · остаток '+M(o.left):'');
 }
 for(const type of ['input','change'])document.addEventListener(type,preview);
-function ledger(){
- const entries=[],balances=Object.fromEntries(Object.keys(F.wallets).map(k=>[k,0]));
- let taxes=0,held=0,paid=0,reserve=0,cert=0;
- const actual=state.payments.filter(p=>p.salePaid!==false&&p.saleStatus!=='cancelled');
- for(const p of actual){
-  if(p.tipBookingId)continue;
-  const b=state.bookings.find(x=>x.id===p.bookingId)||{};
-  const tip=actual.find(x=>x.tipBookingId&&x.tipBookingId===p.bookingId);
-  const a=p.fin11||b.fin11||{};
-  const id=a.external12?'out':p.employeeId||b.employeeId;
-  if(b.studioLines?.length&&p.bookingId){
-   for(const [i,line] of b.studioLines.entries()){
-    const item={...p,...line,line12:i};
-    const o=F.calculate({...item,...a,amount:line.amount,tip:i?0:tip?.amount,method:a.method||p.method,performer:a.artist12||(id==='out'?'out':F.partner(id,p.employee||b.employee)||id),hours:bookingDurationMinutes(line)/60});
-    taxes+=o.tax||0;held+=o.held;
-    entries.push({p:item,a:{...a,base:line.base},o});
-   }
-   continue;
-  }
-  const o=F.calculate({...p,...a,amount:p.amount,tip:tip?.amount,method:a.method||p.method,performer:a.artist12||(id==='out'?'out':F.partner(id,p.employee||b.employee)||id),hours:bookingDurationMinutes(b)/60});
-  taxes+=o.tax||0;held+=o.held;
-  if(p.saleKind==='certificate'||p.saleKind==='certExtra'){
-   cert+=o.gross-o.held;
-   entries.push({p,a,o:{...o,roles:[],shares:{},left:0,reserve:0,external:0,review:o.tax===null}});
-   continue;
-  }
-  entries.push({p,a,o});
- }
- for(const p of actual.filter(p=>p.redemption)){
-  for(const item of p.redemption.lines){
-   const o=F.calculate(item);cert-=o.gross-o.held;
-   entries.push({p:{...item,id:p.id,line12:p.redemption.lines.indexOf(item),date:p.redemption.date,client:p.client},a:item,o});
-  }
- }
- for(const {o} of entries){
-  reserve+=o.reserve;
-  if(o.review&&o.tax===null){reserve+=o.gross-o.reserve;continue}
-  for(const k in o.shares)balances[k]+=o.credits[k];
- }
- for(const e of state.expenses){
-  if(e.tax11)paid+=Math.round(e.amount*100);
-  else balances.common-=Math.round(e.amount*100);
- }
- for(const p of state.payouts)if(!p.status||p.status==='Выплачено'){
-  const k=p.wallet11||F.partner(p.employeeId,p.employee);
-  if(k)balances[k]-=Math.round(p.amount*100);
- }
- for(const row of state.walletChanges||[])if(Object.hasOwn(balances,row.wallet)&&Number.isSafeInteger(row.delta))balances[row.wallet]+=row.delta;
- balances.common-=Math.max(0,paid-held);
- return {entries,balances,taxes,held,paid,reserve,cert};
-}
+function ledger(){return F.ledger(state,bookingDurationMinutes)}
 function cashState(){
  const extra=ledger().entries.flatMap(({p,o})=>o.roles.filter(x=>x.status==='Выплачено').map(x=>({date:x.role==='Исполнение'&&p.deliveredOn||p.date,category:'Вознаграждение',title:x.role,amount:x.value/100})));
  return {...state,expenses:[...state.expenses,...extra]};

@@ -46,7 +46,7 @@ function openSessionReview(b){
  if(!canChangeBookingStatus(b)||!['running','due'].includes(sessionPhase(b)))return;
  editingBookingId=b.id;bookingModalOpen=true;render();
  const f=document.querySelector('#bookingModalForm');if(!f)return;
- const e=f.elements,minutes=bookingDurationMinutes(b),primaryMinutes=bookingDurationMinutes(b.studioLines?.[0]||b);
+ const e=f.elements,minutes=bookingDurationMinutes(b);
  f.closest('section').querySelector('h2').textContent='Расчёт сессии';
  f.querySelector('.modal-actions').insertAdjacentHTML('beforebegin','<input type="hidden" name="outcome" value="done">');
  if(e.pay11){
@@ -56,35 +56,12 @@ function openSessionReview(b){
  }
  e.status.closest('.field').hidden=true;e.status.value='завершено';
  const submit=f.querySelector('[type=submit]');
- f.querySelector('[name=comment]').closest('.field').insertAdjacentHTML('beforebegin','<details class="session-exact field full"><summary>Уточнить время и цену основной услуги</summary><label>Минут основной услуги<input type="number" min="1" max="1440" step="1" name="actualMinutes"></label><label>Согласованная стоимость, ₽<input type="number" min="0" step="0.01" name="actualPrice"></label><p class="muted" data-minimum-hour hidden></p></details>');
- const exact=f.querySelector('.session-exact'), notice=f.querySelector('[data-minimum-hour]');
- function minimumQuote(){
- const quote=KrugHourly.minimumHourlySettlement(serviceById(e.serviceId.value),e.actualMinutes.value,b.studioLines?.[0]||b,primaryMinutes/60);
- return quote;
- }
- function syncMinimum(){
- let quote=null;try{quote=minimumQuote();}catch(err){notice.hidden=false;notice.textContent=err.message;return;}
- const wasLocked=e.actualPrice.readOnly;
- e.actualPrice.readOnly=!!quote;
- notice.hidden=!quote;
- if(quote){e.actualPrice.value=quote.amount;notice.textContent='Минимум 1 оплачиваемый час · '+money(quote.amount);}
- else if(wasLocked)e.actualPrice.value='';
- }
- e.actualMinutes.addEventListener('input',syncMinimum);
- e.serviceId.addEventListener('change',syncMinimum);
- exact.ontoggle=ev=>{if(!ev.target.open){e.actualMinutes.value='';e.actualPrice.value='';syncMinimum();}};
  submit.textContent='Завершить и сохранить';
- if(sessionPhase(b)==='running'&&!b.studioLines?.length){
-  const elapsed=Math.max(1,Math.floor((Date.now()-studioTimestamp(b.date,b.time))/60000));
-  if(elapsed<minutes){exact.open=true;e.actualMinutes.value=elapsed;syncMinimum();}
- }
  f.addEventListener('submit',event=>{
- const n=combinedMinutes(e.actualMinutes.value?e.actualMinutes.value+' мин':e.duration.value,e.extraStudio?.value);
+ const n=combinedMinutes(e.duration.value,e.extraStudio?.value);
  const mode=n>minutes?'long':n<minutes?'early':'done';
  e.outcome.value=mode;
  e.status.value='завершено';
- try{syncMinimum();if(e.actualMinutes.value&&minimumQuote())e.actualPrice.value=minimumQuote().amount;}catch(err){event.preventDefault();event.stopImmediatePropagation();alert(err.message);return;}
- if(Boolean(e.actualMinutes.value)!==Boolean(e.actualPrice.value)){event.preventDefault();event.stopImmediatePropagation();alert('Укажите и минуты, и сумму.');return;}
  if(mode==='long'&&studioConflictsForBooking({...b,duration:n+' мин'},b.id).length){event.preventDefault();event.stopImmediatePropagation();alert('Продление пересекается с другой бронью.');return;}
  if(mode==='long'&&studioTimestamp(b.date,b.time)+n*60000>Date.now())e.status.value='в процессе';
  },true);
