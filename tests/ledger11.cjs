@@ -54,5 +54,16 @@ assert.equal(ledger().balances.common,51456);
 assert.equal(ledger().taxes,4000);
 const form=ctx.window.Studio11.fields({},false,true);
 assert.match(form,/select disabled required name="pay11"/);
-assert.match(form,/external12/);
 assert.match(form,/Реферал −5%/);
+assert.doesNotMatch(form,/name="external12"/);
+assert.match(form,/select disabled name="artist12"><option value="ae" selected/);
+assert.match(ctx.window.Studio11.fields({fin11:{external12:true}},false,true),/value="out" selected/);
+for (const artist12 of ['ae','aura','buga','ysog','out']){
+ const fin11=ctx.window.Studio11.terms({artist12,pay11:'Перевод'},null,1200);
+ state.bookings=[{id:'b',employeeId:'u1',fin11}];
+ state.payments=[{id:'p',bookingId:'b',amount:1200,service:'Запись',fin11}];
+ const role=ledger().entries[0].o.roles.find(x=>x.role==='Исполнение');
+ assert.equal(role.id,artist12);
+ assert.equal(role.status,artist12==='out'?'К выплате':'В копилку');
+ assert.ok(ctx.window.Studio11.fields({fin11},false,true).includes('value="'+artist12+'" selected'));
+}

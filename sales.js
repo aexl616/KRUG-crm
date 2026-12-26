@@ -194,7 +194,7 @@ function updateExtras(f){
  if(items.length&&e.pay11?.value){
  const d=Object.fromEntries(new FormData(f)),a=Studio11.terms(d,old,base),out={};
  for(const [i,x] of [{serviceId:d.serviceId,service:serviceById(d.serviceId)?.name,duration:d.duration,base:Number(d.amount)},...items].entries()){
- const o=Krug11.calculate({...a,...x,amount:base?a.amount*x.base/base:0,tip:i?0:d.bookingTipAmount,performer:a.external12?'out':d.employeeId,hours:bookingDurationMinutes(x)/60});
+ const o=Krug11.calculate({...a,...x,amount:base?a.amount*x.base/base:0,tip:i?0:d.bookingTipAmount,performer:a.artist12||d.employeeId,hours:bookingDurationMinutes(x)/60});
  for(const r of o.roles)if(r.id==='out')out[r.role]=(out[r.role]||0)+r.value;
  }
  for(const [k,v] of Object.entries(out))root.querySelector('[data-extra-total]').textContent+=' · Аутсорс '+k+' '+money(v/100);
@@ -272,6 +272,12 @@ const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=servic
  }
  if(data.extraStudio)applyExtras(data,old,result);
  else if(old?.studioLines?.length)throw Error('Для изменения составной записи откройте её с правами администратора');
+ if(allowed()&&result.fin11?.artist12&&result.status==='завершено'){
+  const key=result.fin11.artist12;
+  const person=state.users.find(u=>u.active!==false&&Krug11.partner(u.id,u.name)===key);
+  result.employeeId=person?.id||key;
+  result.employee=result.employeeName=key==='out'?'Аутсорс':Krug11.wallets[key];
+ }
  if(allowed()&&data.bookingTipAmount!==undefined){
  const amt=round(data.bookingTipAmount||0),percent=0;
  if(!Number.isFinite(amt)||amt<0||amt>1000000||!Number.isInteger(percent)||percent<0||percent>100||amt>0&&percent>0&&!result.employeeId)throw Error('Проверьте сумму чаевых и процент сотрудника.');

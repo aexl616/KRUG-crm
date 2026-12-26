@@ -10,10 +10,12 @@ function people(){
 }
 const select=(key,label,options,value)=>`<label class="sale-field">${label}<select name="${key}">${Object.entries(options).map(([k,v])=>`<option value="${E(k)}" ${k===value?'selected':''}>${E(v)}</option>`).join('')}</select></label>`;
 const methods={'Перевод':'Перевод','Юрлицо':'Юрлицо / ИП','Наличные':'Наличные'};
+const performers={ae:'AE XL',aura:'AURA',buga:'BUGA',ysog:'YSOG',out:'Аутсорс'};
 function fields(old={},cert=false,booking=false){
  const a=old.fin11||{},r={...rules(),...a.rules},opts={'':'Не назначен',...people()};
  return `<div class="field full k11" data-fin11>
- <div data-pay12 ${booking?'hidden':''}>${select('pay11' ,'Оплата',{'':'Выберите оплату','Наличные':'Наличные · '+r.cash+'%','Перевод':'Перевод · '+r.personal+'%','Юрлицо':'Юрлицо · '+r.company+'%'},a.method||old.method||'').replace('<select ',booking?'<select disabled required ':'<select required ')}${booking?'<label><span><input type="checkbox" name="external12" disabled> Исполнитель на аутсорсе</span></label>':''}</div>
+ <div data-pay12 ${booking?'hidden':''}>${select('pay11' ,'Оплата',{'':'Выберите оплату','Наличные':'Наличные · '+r.cash+'%','Перевод':'Перевод · '+r.personal+'%','Юрлицо':'Юрлицо · '+r.company+'%'},a.method||old.method||'').replace('<select ',booking?'<select disabled required ':'<select required ')}</div>
+ ${booking?`<div data-artist12 hidden>${select('artist12','Исполнитель',performers,a.artist12||(a.external12?'out':F.partner(old.employeeId,old.employee)||'ae')).replace('<select ','<select disabled ')}</div>`:''}
  <label class="sale-field" data-cash11 ${!booking&&a.method==='Наличные'?'':'hidden'}><span><input type="checkbox" name="company11" ${a.company?'checked':''}> Юрлицо / ИП</span></label>
  ${cert?'':select('category11','Категория',{organic:'Органический',ref:'Реферал −'+r.ref+'%',signed:'Подписант −'+r.signed+'%'},a.category)+select('guide11','Сопровождение',opts,F.walletId(a.guide))+select('lead11','Лидогенерация',opts,F.walletId(a.lead))}
  <output class="full" data-result11></output></div>`;
@@ -21,14 +23,14 @@ function fields(old={},cert=false,booking=false){
 function terms(data,old,price){
  const prev=old?.fin11,r={...rules(),...prev?.rules},category=data.category11||'organic';
  const base=Number(price);
- return {rules:r,category,base,amount:F.discounted(base,category,r),external12:data.pay11?!!data.external12:!!prev?.external12,method:data.pay11||prev?.method||'',company:data.company11==='on',guide:data.guide11||'',lead:data.lead11||''};
+ return {rules:r,category,base,amount:F.discounted(base,category,r),artist12:Object.hasOwn(performers,data.artist12)?data.artist12:prev?.artist12||(prev?.external12?'out':''),method:data.pay11||prev?.method||'',company:data.company11==='on',guide:data.guide11||'',lead:data.lead11||''};
 }
 function preview(e){
  const form=e.target.form,box=form?.querySelector('[data-fin11]');
  if(!box)return;
  const d=Object.fromEntries(new FormData(form)),a=terms(d,state.bookings.find(b=>b.id===d.id),d.amount||0);
  box.querySelector('[data-cash11]').hidden=d.pay11!=='Наличные';
- const s=serviceById(d.serviceId),o=F.calculate({...a,performer:a.external12?"out":d.employeeId,tip:d.bookingTipAmount,service:s?.name,serviceId:s?.id,hours:bookingDurationMinutes(d)/60,saleKind:form.id?'':'remote'});
+ const s=serviceById(d.serviceId),o=F.calculate({...a,performer:a.artist12||d.employeeId,tip:d.bookingTipAmount,service:s?.name,serviceId:s?.id,hours:bookingDurationMinutes(d)/60,saleKind:form.id?'':'remote'});
  if(!d.pay11){box.querySelector('output').textContent='Стоимость '+money(a.amount);return}
  box.querySelector('output').textContent='К оплате '+M(o.gross)+o.roles.filter(x=>x.id==='out').map(x=>' · Аутсорс '+x.role+' '+M(x.value)).join('')+' · скидка '+money(a.base-a.amount)+' · НПД '+M(o.tax)+(d.category11?' · сопровождение '+M(o.guide)+' · привлечение '+M(o.lead)+' · исполнитель '+M(o.fee)+' · операционка '+M(o.operations||o.roles.find(x=>x.role==='Операционка')?.value||0)+' · остаток '+M(o.left):'');
 }
@@ -46,13 +48,13 @@ function ledger(){
   if(b.studioLines?.length&&p.bookingId){
    for(const [i,line] of b.studioLines.entries()){
     const item={...p,...line,line12:i};
-    const o=F.calculate({...item,...a,amount:line.amount,tip:i?0:tip?.amount,method:a.method||p.method,performer:id==='out'?'out':F.partner(id,p.employee||b.employee)||id,hours:bookingDurationMinutes(line)/60});
+    const o=F.calculate({...item,...a,amount:line.amount,tip:i?0:tip?.amount,method:a.method||p.method,performer:a.artist12||(id==='out'?'out':F.partner(id,p.employee||b.employee)||id),hours:bookingDurationMinutes(line)/60});
     taxes+=o.tax||0;held+=o.held;
     entries.push({p:item,a:{...a,base:line.base},o});
    }
    continue;
   }
-  const o=F.calculate({...p,...a,amount:p.amount,tip:tip?.amount,method:a.method||p.method,performer:id==='out'?'out':F.partner(id,p.employee||b.employee)||id,hours:bookingDurationMinutes(b)/60});
+  const o=F.calculate({...p,...a,amount:p.amount,tip:tip?.amount,method:a.method||p.method,performer:a.artist12||(id==='out'?'out':F.partner(id,p.employee||b.employee)||id),hours:bookingDurationMinutes(b)/60});
   taxes+=o.tax||0;held+=o.held;
   if(p.saleKind==='certificate'||p.saleKind==='certExtra'){
    cert+=o.gross-o.held;
