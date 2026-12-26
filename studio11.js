@@ -17,11 +17,12 @@ function fields(old={},cert=false,booking=false){
  <div data-pay12 ${booking?'hidden':''}>${select('pay11' ,'Оплата',{'':'Выберите оплату','Наличные':'Наличные · '+r.cash+'%','Перевод':'Перевод · '+r.personal+'%','Юрлицо':'Юрлицо · '+r.company+'%'},a.method||old.method||'').replace('<select ',booking?'<select disabled required ':'<select required ')}</div>
  ${booking?`<div data-artist12 hidden>${select('artist12','Исполнитель',performers,a.artist12||(a.external12?'out':F.partner(old.employeeId,old.employee)||'ae')).replace('<select ','<select disabled ')}</div>`:''}
  <label class="sale-field" data-cash11 ${!booking&&a.method==='Наличные'?'':'hidden'}><span><input type="checkbox" name="company11" ${a.company?'checked':''}> Юрлицо / ИП</span></label>
- ${cert?'':select('category11','Категория',{organic:'Органический',ref:'Реферал −'+r.ref+'%',signed:'Подписант −'+r.signed+'%'},a.category)+select('guide11','Сопровождение',opts,F.walletId(a.guide))+select('lead11','Лидогенерация',opts,F.walletId(a.lead))}
+ ${cert?'':select('category11','Категория',{organic:'Органический',ref:'Реферал −'+r.ref+'%',signed:'Подписант −'+r.signed+'%'},a.category)+select('guide11','Сопровождение',opts,F.walletId(a.guide))+select('lead11','Лидогенерация',opts,F.walletId(a.lead))+select('operator12','Операционка',F.wallets,r.operator)}
  <output class="full" data-result11></output></div>`;
 }
 function terms(data,old,price){
  const prev=old?.fin11,r={...rules(),...prev?.rules},category=data.category11||'organic';
+ if(Object.hasOwn(F.wallets,data.operator12))r.operator=data.operator12;
  const base=Number(price);
  return {rules:r,category,base,amount:F.discounted(base,category,r),artist12:Object.hasOwn(performers,data.artist12)?data.artist12:prev?.artist12||(prev?.external12?'out':''),method:data.pay11||prev?.method||'',company:data.company11==='on',guide:data.guide11||'',lead:data.lead11||''};
 }

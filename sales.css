@@ -132,3 +132,13 @@ body .calendar-booking[data-calendar-booking],body .calendar-booking[data-calend
 body .calendar-booking.selected,body .crm-booking-row.selected{outline:2px solid #ff6934!important;outline-offset:-2px;box-shadow:inset 0 0 0 999px #ff692018!important}
 :is(#bookingModalForm,#bookingForm) .field:has(>input[name="telegram"]){grid-column:auto}
 body .booking-tip-fields[hidden],body [data-pay12][hidden]{display:none!important}
+:is(#bookingForm,#bookingModalForm) input[type=number]{appearance:textfield;-moz-appearance:textfield}
+:is(#bookingForm,#bookingModalForm) input[type=number]::-webkit-inner-spin-button,
+:is(#bookingForm,#bookingModalForm) input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+body [data-fin11].k11{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px}
+body [data-fin11] :is([data-pay12],[data-artist12],.sale-field){min-width:0;margin:0!important;padding:0!important}
+body [data-fin11] label.sale-field:not([hidden]){display:grid!important;align-content:end;gap:6px;line-height:18px}
+body [data-fin11] label.sale-field select{box-sizing:border-box;width:100%;height:44px!important;min-height:44px!important;max-height:44px!important;padding:0 10px!important;margin:0!important;font-size:16px;line-height:normal}
+body [data-fin11] [data-cash11]{grid-column:1/-1;order:1}
+body [data-fin11] output{order:2}
+@media(max-width:480px){body [data-fin11].k11{grid-template-columns:minmax(0,1fr)}}

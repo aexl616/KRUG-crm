@@ -67,3 +67,9 @@ for (const artist12 of ['ae','aura','buga','ysog','out']){
  assert.equal(role.status,artist12==='out'?'К выплате':'В копилку');
  assert.ok(ctx.window.Studio11.fields({fin11},false,true).includes('value="'+artist12+'" selected'));
 }
+assert.ok(form.indexOf('name="operator12"')>form.indexOf('name="lead11"'));
+const custom=ctx.window.Studio11.terms({operator12:'buga',pay11:'Перевод'},null,1000);
+const op=ctx.Krug11.calculate({...custom,service:'Аренда'});
+assert.equal(op.credits.buga,op.shares.buga+9600);
+assert.equal(ctx.window.Studio11.terms({}, {fin11:custom},1000).rules.operator,'buga');
+assert.equal(ctx.window.Studio11.terms({},null,1000).rules.operator,'aura');
