@@ -96,7 +96,7 @@ const defaultState = {
 
 const bookingStatuses = ["заявка", "подтверждено", "в процессе", "завершено", "отменено"];
 
-const budgetWallets = ["общак", "AE XL", "AURA 13", "Даня", "Даня в кепке"];
+const budgetWallets = ["общак", "AE XL", "AURA", "Даня", "Даня в кепке"];
 const migrationServiceCatalog = [
   { name: "Запись утро 1 час", category: "recording", price: 1000, mode: "fixed" },
   { name: "Запись утро 3 часа", category: "recording", price: 2800, mode: "fixed" },
@@ -163,21 +163,21 @@ const budgetRules = {
     base: 1200,
     baseHourly: 1200,
     soundRate: 300,
-    wallets: { "общак": 500 / 1200, "AE XL": 100 / 1200, "AURA 13": 100 / 1200, "Даня": 100 / 1200, "Даня в кепке": 100 / 1200 },
+    wallets: { "общак": 500 / 1200, "AE XL": 100 / 1200, "AURA": 100 / 1200, "Даня": 100 / 1200, "Даня в кепке": 100 / 1200 },
     outside: { "Звукореж": 300 / 1200 }
   },
   rent: {
     title: "Аренда",
     note: "1000 р./час",
     base: 1000,
-    wallets: { "общак": 0.6, "AE XL": 0.1, "AURA 13": 0.1, "Даня": 0.1, "Даня в кепке": 0.1 },
+    wallets: { "общак": 0.6, "AE XL": 0.1, "AURA": 0.1, "Даня": 0.1, "Даня в кепке": 0.1 },
     outside: {}
   },
   online: {
     title: "Услуги онлайн",
     note: "исполнитель получает 40%",
     base: 5000,
-    wallets: { "общак": 0.4, "AE XL": 0.05, "AURA 13": 0.05, "Даня": 0.05, "Даня в кепке": 0.05 },
+    wallets: { "общак": 0.4, "AE XL": 0.05, "AURA": 0.05, "Даня": 0.05, "Даня в кепке": 0.05 },
     outside: { "Исполнитель": 0.4 }
   },
   studioProduction: {
@@ -186,14 +186,14 @@ const budgetRules = {
     base: 4000,
     baseHourly: 2000,
     soundRate: 600,
-    wallets: { "общак": 0.5, "AE XL": 0.05, "AURA 13": 0.05, "Даня": 0.05, "Даня в кепке": 0.05 },
+    wallets: { "общак": 0.5, "AE XL": 0.05, "AURA": 0.05, "Даня": 0.05, "Даня в кепке": 0.05 },
     outside: { "Звукореж": 0.3 }
   },
   unknown: {
     title: "Другая услуга",
     note: "вся сумма уходит в общак, пока нет правила",
     base: 0,
-    wallets: { "общак": 1, "AE XL": 0, "AURA 13": 0, "Даня": 0, "Даня в кепке": 0 },
+    wallets: { "общак": 1, "AE XL": 0, "AURA": 0, "Даня": 0, "Даня в кепке": 0 },
     outside: {}
   }
 };

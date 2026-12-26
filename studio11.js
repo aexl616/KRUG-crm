@@ -15,7 +15,7 @@ function fields(old={},cert=false,booking=false){
  return `<div class="field full k11" data-fin11>
  <div data-pay12 ${booking?'hidden':''}>${select('pay11' ,'Оплата',{'':'Выберите оплату','Наличные':'Наличные · '+r.cash+'%','Перевод':'Перевод · '+r.personal+'%','Юрлицо':'Юрлицо · '+r.company+'%'},a.method||old.method||'').replace('<select ',booking?'<select disabled required ':'<select required ')}${booking?'<label><span><input type="checkbox" name="external12" disabled> Исполнитель на аутсорсе</span></label>':''}</div>
  <label class="sale-field" data-cash11 ${!booking&&a.method==='Наличные'?'':'hidden'}><span><input type="checkbox" name="company11" ${a.company?'checked':''}> Юрлицо / ИП</span></label>
- ${cert?'':select('category11','Категория',{organic:'Органический',ref:'Реферал −'+r.ref+'%',signed:'Подписант −'+r.signed+'%'},a.category)+select('guide11','Сопровождение',opts,a.guide)+select('lead11','Лидогенерация',opts,a.lead)}
+ ${cert?'':select('category11','Категория',{organic:'Органический',ref:'Реферал −'+r.ref+'%',signed:'Подписант −'+r.signed+'%'},a.category)+select('guide11','Сопровождение',opts,F.walletId(a.guide))+select('lead11','Лидогенерация',opts,F.walletId(a.lead))}
  <output class="full" data-result11></output></div>`;
 }
 function terms(data,old,price){
