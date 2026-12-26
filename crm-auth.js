@@ -252,6 +252,7 @@
     sessionStorage.removeItem(SESSION_USER_KEY);
     sessionStorage.removeItem(VERSION_KEY);
     if (typeof state !== 'undefined') state.sessionUserId = null;
+    window.KrugCloudState?.reset?.();
     try { if (typeof saveState === 'function') saveState(); } catch {}
     if (renderLogin) {
       try { if (typeof render === 'function') render(); } catch {}
@@ -271,7 +272,7 @@
     }
     sessionStorage.setItem(SESSION_USER_KEY, JSON.stringify(securedUser));
     document.dispatchEvent(new CustomEvent('krug:crm-auth', { detail: { action: 'login', user: clone(securedUser) } }));
-    setTimeout(() => window.KrugCloudState?.reset?.(), 0);
+
     return securedUser;
   }
 
@@ -314,7 +315,8 @@
         state.sessionUserId = local.id;
         if (typeof saveState === 'function') saveState();
       }
-      if (typeof render === 'function') render();
+      if(window.KrugCloudState)window.KrugCloudState.renderWhenIdle();
+      else if (typeof render === 'function') render();
       document.dispatchEvent(new CustomEvent('krug:crm-auth', { detail: { action: 'session', user: clone(securedUser) } }));
     } catch (error) {
       if(version!==generation)return;

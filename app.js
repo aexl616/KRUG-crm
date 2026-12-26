@@ -498,19 +498,16 @@ function normalizeLegacyState(nextState) {
   profileSources.forEach((item) => {
     const name = String(item.clientName || item.client || "").trim();
     if (!name) return;
-    const previousEntry = [...clientMap.entries()].find(([, client]) =>
-      (item.phone && client.phone === item.phone) ||
-      (item.telegram && client.telegram === item.telegram) ||
-      client.name === name
-    );
+    const match=clientMap.get(item.clientId)||KrugClientPicker.match([...clientMap.values()],item.clientId,name,item.telegram);
+    const previousEntry=match?[match.id,match]:null;
     const previousKey = previousEntry?.[0];
     const previous = previousEntry?.[1] || {};
     const nextClient = {
       ...previous,
       id: previous.id || crypto.randomUUID(),
-      name,
+      name: previous.name || name,
       phone: item.phone || previous.phone || "",
-      telegram: item.telegram || previous.telegram || "",
+      telegram: previous.telegram || item.telegram || "",
       tags: previous.tags || [],
       status: clientStatuses.includes(previous.status) ? previous.status : "Новый",
       notes: previous.notes || previous.comment || "",
@@ -674,7 +671,7 @@ function normalizedTelegram(value) {
 
 function clientMatchesRecord(client, record) {
   if (!client || !record) return false;
-  if (client.id && record.clientId && client.id === record.clientId) return true;
+  if (client.id && record.clientId) return client.id === record.clientId;
   const clientPhone = normalizedPhone(client.phone);
   const recordPhone = normalizedPhone(record.phone);
   if (clientPhone && recordPhone && clientPhone === recordPhone) return true;
@@ -2739,6 +2736,7 @@ function renderBookingModal() {
         </div>
         <form id="bookingModalForm" class="form-grid">
           <input type="hidden" name="priceRecalculate" value="" />
+          <input type="hidden" name="selectedClientId" value="${escapeSettingsText(booking.clientId||'')}" />
           <input type="hidden" name="id" value="${booking.id || ""}" />
           <div class="field">
             <label>Клиент</label>
@@ -2999,13 +2997,11 @@ function renderBookingForm() {
       <h2>${editingBookingId ? "Редактировать запись" : "Добавить запись"}</h2>
       <form id="bookingForm" class="form-grid">
         <input type="hidden" name="priceRecalculate" value="" />
+          <input type="hidden" name="selectedClientId" value="${escapeSettingsText(booking.clientId||'')}" />
         <input type="hidden" name="id" value="${booking.id || ""}" />
         <div class="field">
           <label>Имя клиента</label>
-          <div class="client-picker">
-            <input name="client" id="clientInput" autocomplete="off" required value="${escapeSettingsText(booking.client)}" />
-            <div class="client-suggestions" id="clientSuggestions"></div>
-          </div>
+          <input name="client" autocomplete="off" required value="${escapeSettingsText(booking.client)}" />
         </div>
         <input type="hidden" name="phone" value="">
         <div class="field">
@@ -4006,7 +4002,7 @@ function bookingFromForm(data) {
   const serviceName = service.name || data.service || existing?.service || "";
   const employeeName = employee.name || data.employee || existing?.employee || "";
   const clientName = data.client.trim();
-  const matchedClient = state.clients.find((client) => clientMatchesRecord(client, { clientId: existing?.clientId, client: clientName, phone: data.phone, telegram: data.telegram }));
+  const matchedClient = KrugClientPicker.match(state.clients,data.selectedClientId,clientName,data.telegram);
   const duration = String(data.duration || service.duration || defaultDuration()).trim();
   const changed = !existing || data.priceRecalculate === 'yes' || service.id !== existing.serviceId || bookingDurationMinutes({duration}) !== bookingDurationMinutes(existing);
   let pricing = {};
@@ -4024,7 +4020,7 @@ function bookingFromForm(data) {
     date: data.date,
     time: data.time,
     duration: fieldLocks.duration ? service.duration : duration,
-    clientId: matchedClient?.id || existing?.clientId || "",
+    clientId: matchedClient?.id || "",
     clientName,
     client: clientName,
     phone: (data.phone||'').trim(),
@@ -4055,7 +4051,7 @@ function upsertClientFromBooking(booking) {
   if (!name) return;
   const phone = String(booking.phone || "").trim();
   const telegram = String(booking.telegram || "").trim();
-  const existing = state.clients.find((client) => clientMatchesRecord(client, booking));
+  const existing = KrugClientPicker.match(state.clients,booking.clientId,name,telegram);
   const payload = {
     ...existing,
     id: existing?.id || crypto.randomUUID(),
@@ -4079,7 +4075,7 @@ function upsertClientFromBooking(booking) {
 function upsertClientFromPayment(payment) {
   const name = String(payment.client || "").trim();
   if (!name) return;
-  const existing = state.clients.find((client) => client.name === name);
+  const existing = KrugClientPicker.match(state.clients,payment.clientId,name,payment.telegram);
   const payload = {
     ...existing,
     id: existing?.id || crypto.randomUUID(),
@@ -4092,6 +4088,7 @@ function upsertClientFromPayment(payment) {
     notesUpdatedAt: existing?.notesUpdatedAt || "",
     comment: existing?.comment || ""
   };
+  payment.clientId=payload.id;
   if (existing) {
     state.clients = state.clients.map((client) => (client.id === existing.id ? payload : client));
   } else {
@@ -4207,7 +4204,7 @@ function clientStats(clientValue) {
   const bookings = state.bookings.filter((item) => canViewBooking(item) && clientMatchesRecord(client, item));
   const bookingIds = new Set(bookings.map((booking) => booking.id));
   const payments = state.payments.filter((item) =>
-    (item.clientId === client.id || String(item.client || "").trim().toLowerCase() === String(client.name || "").trim().toLowerCase()) &&
+    (item.clientId ? item.clientId===client.id : clientMatchesRecord(client,item)) &&
     (isManagerRole() || (item.bookingId && bookingIds.has(item.bookingId)))
   );
   const completedBookings = bookings.filter((item) => item.status === "завершено");

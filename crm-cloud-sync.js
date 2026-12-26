@@ -10,6 +10,34 @@
   let syncing = false;
   let bootstrapped = false;
   let pushTimer = null;
+  let baseline = null, generation=0, booting=false, blocked=false, pendingRender=false, ownerKey='', conflicted=false;
+  const core=window.KrugSyncCore;
+  const draftKey=()=> 'krug-crm-pending-v125:'+String(currentUser()?.id||'')+':'+String(currentRole());
+  const editing=()=>Boolean(document.querySelector('dialog[open],.modal-backdrop,#bookingForm')||document.activeElement?.closest('form'));
+  function renderWhenIdle(){
+    if(editing()){pendingRender=true;return;}
+    pendingRender=false;if(typeof render==='function')render();
+  }
+  function notice(message,actions=false){
+    let el=document.querySelector('#krug-sync-notice');
+    if(!message){el?.remove();return;}
+    if(!el){el=document.createElement('aside');el.id='krug-sync-notice';el.setAttribute('role','status');document.body.append(el);}
+    el.replaceChildren(document.createTextNode(message));
+    if(actions){
+      const btn=document.createElement('button');btn.type='button';btn.textContent='Повторить';btn.onclick=async()=>{if(syncing)return;if(conflicted){if(!confirm('Сохранить ваши значения в конфликтующих полях? Остальные изменения другого сотрудника сохранятся.'))return;try{const latest=await request('get');const merged=core.mergeSnapshots(baseline,snapshot(),remoteWrite(latest.data));absorbRemote(latest);applySnapshot({...latest.data,...merged.result});baseline=remoteWrite(latest.data);persist();if(baseSaveState)baseSaveState();}catch(e){notice('Не удалось получить актуальные данные. Повторите.',true);return;}}conflicted=false;blocked=false;push().catch(()=>{});};el.append(btn);
+      const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Отменить несохранённые изменения';cancel.onclick=async()=>{if(syncing||!confirm('Отменить только локальные несохранённые изменения?'))return;try{await pull({force:true});blocked=false;conflicted=false;}catch(e){notice('Не удалось получить данные. Черновик сохранён.',true);}};el.append(cancel);
+    }
+  }
+  function dirty(){return baseline&&!core.equal(baseline,snapshot());}
+  function persist(){
+    if(!baseline)return;
+    try{if(dirty())sessionStorage.setItem(draftKey(),JSON.stringify({base:baseline,local:snapshot(),conflicted}));else sessionStorage.removeItem(draftKey());}catch{notice('Не удалось сохранить черновик в браузере. Не закрывайте страницу.',true);}
+  }
+  function savedDraft(){try{return JSON.parse(sessionStorage.getItem(draftKey())||'null');}catch{return null;}}
+  const remoteWrite=data=>Object.fromEntries(writeCollections.map(k=>[k,clone(data?.[k]||[])]));
+  function markBlocked(message,conflict=false){blocked=true;conflicted=conflict;persist();notice('Не сохранено. '+message+' Изменения остались на этом устройстве.',true);}
+  function queueRender(changed){if(changed)renderWhenIdle();}
+
   let readCollections = [];
   let writeCollections = [];
   const baseSaveState = typeof saveState === 'function' ? saveState : null;
@@ -49,7 +77,7 @@
     readCollections.forEach(key => {
       if (!Array.isArray(remote[key])) return;
       const next = clone(remote[key]);
-      if (JSON.stringify(state[key] || []) !== JSON.stringify(next)) {
+      if (!core.equal(state[key] || [],next)) {
         state[key] = next;
         changed = true;
       }
@@ -81,80 +109,97 @@
     sessionStorage.setItem(VERSION_KEY, String(cloudVersion));
   }
 
-  async function pull({renderAfter=true} = {}) {
-    if (!token() || syncing) return false;
-    syncing = true;
+  async function pull({renderAfter=true,force=false} = {}) {
+    if (!token() || syncing || (!force&&(editing()||dirty()||pushTimer||blocked))) return false;
+    syncing=true;const g=generation;
     try {
-      const remote = absorbRemote(await request('get'));
-      if (!remote || Number(remote.version) === 0) return false;
-      const changed = applySnapshot(remote.data);
-      if (changed && baseSaveState) baseSaveState();
-      if (changed && renderAfter && typeof render === 'function') render();
-      document.dispatchEvent(new CustomEvent('krug:cloud-state', {detail:{direction:'pull',version:cloudVersion,changed,read:[...readCollections],write:[...writeCollections]}}));
+      const remote=await request('get');
+      if(g!==generation||!remote)return false;
+      if(!force&&(dirty()||editing()))return false;
+      absorbRemote(remote);
+      const changed=applySnapshot(remote.data);
+      baseline=remoteWrite(remote.data);persist();notice('');
+      if(changed&&baseSaveState)baseSaveState();
+      if(renderAfter)queueRender(changed);
+      document.dispatchEvent(new CustomEvent('krug:cloud-state',{detail:{direction:'pull',version:cloudVersion,changed,read:[...readCollections],write:[...writeCollections]}}));
       return changed;
-    } finally { syncing = false; }
+    }finally{if(g===generation){syncing=false;if(dirty()&&!blocked)schedulePush();}}
   }
 
   async function push() {
-    if (!token() || syncing || typeof state === 'undefined' || !writeCollections.length) return false;
-    syncing = true;
-    try {
-      try {
-        const remote = absorbRemote(await request('put', {expectedVersion:cloudVersion,state:snapshot(),updatedBy:actor()}));
-        const changed = applySnapshot(remote?.data);
-        if (changed && baseSaveState) baseSaveState();
-        document.dispatchEvent(new CustomEvent('krug:cloud-state', {detail:{direction:'push',version:cloudVersion,changed:true,read:[...readCollections],write:[...writeCollections]}}));
-        return true;
-      } catch (error) {
-        if (!['CRM_STATE_CONFLICT','SLOT_UNAVAILABLE','LEDGER_INVALID','INVALID_CRM_STATE'].includes(error.code)) throw error;
-        const latest = absorbRemote(await request('get'));
-        // Server wins on conflicts. Only collections readable by this role are applied.
-        const changed = applySnapshot(latest.data);
-        if (changed && baseSaveState) baseSaveState();
-        if (changed && typeof render === 'function') render();
-        if(error.code!=='CRM_STATE_CONFLICT')alert('Изменения отменены. '+error.message);
-        document.dispatchEvent(new CustomEvent('krug:cloud-state', {detail:{direction:'conflict',version:cloudVersion,changed,read:[...readCollections],write:[...writeCollections]}}));
-        return false;
+    if(!token()||!bootstrapped||!baseline||blocked||!writeCollections.length)return false;
+    if(syncing){schedulePush();return false;}
+    if(!dirty()){persist();notice('');return true;}
+    syncing=true;const g=generation;
+    try{
+      for(let attempt=0;attempt<4;attempt++){
+        const sent=snapshot(),base=baseline;
+        persist();notice('Сохраняем изменения…');
+        try{
+          const remote=await request('put',{expectedVersion:cloudVersion,state:sent,updatedBy:actor()});
+          if(g!==generation||!remote)return false;
+          const local=snapshot();absorbRemote(remote);
+          const confirmed=remoteWrite(remote.data);
+          const merged=core.mergeSnapshots(sent,local,confirmed);
+          const changed=applySnapshot({...remote.data,...merged.result});
+          baseline=confirmed;persist();
+          if(baseSaveState)baseSaveState();
+          queueRender(changed);
+          if(merged.conflicts.length){markBlocked('Одну и ту же запись изменили одновременно. Проверьте данные.',true);return false;}
+          notice(dirty()?'Остались изменения для сохранения…':'');
+          document.dispatchEvent(new CustomEvent('krug:cloud-state',{detail:{direction:'push',version:cloudVersion,changed:true,read:[...readCollections],write:[...writeCollections]}}));
+          return true;
+        }catch(error){
+          if(g!==generation)return false;
+          if(error.code!=='CRM_STATE_CONFLICT'){markBlocked(error.message||'Нет связи с сервером.');return false;}
+          const latest=await request('get');if(g!==generation)return false;
+          const local=snapshot(),confirmed=remoteWrite(latest.data);
+          const merged=core.mergeSnapshots(base,local,confirmed);
+          if(merged.conflicts.length){markBlocked('Эти же данные изменили на другом устройстве. Проверьте конфликт.',true);return false;}
+          absorbRemote(latest);
+          const changed=applySnapshot({...latest.data,...merged.result});
+          baseline=confirmed;persist();if(baseSaveState)baseSaveState();queueRender(changed);
+          if(!dirty()){notice('');return true;}
+        }
       }
-    } finally { syncing = false; }
+      markBlocked('Слишком много одновременных изменений. Повторите сохранение.');return false;
+    }catch(error){if(g===generation)markBlocked(error.message||'Нет связи с сервером.');return false;}
+    finally{if(g===generation){syncing=false;if(dirty()&&!blocked)schedulePush();}}
   }
-
   function schedulePush() {
-    if (!token() || !bootstrapped || !writeCollections.length) return;
+    if(!token()||!bootstrapped||!baseline||!writeCollections.length)return;
+    persist();
+    if(blocked)return;
     clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => {pushTimer=null;return push().catch(error => console.warn('[KRUG CRM] cloud push failed', error?.code || error?.message || error))}, 550);
+    pushTimer=setTimeout(()=>{pushTimer=null;push().catch(()=>{});},150);
   }
-
   async function bootstrap() {
-    if (bootstrapped || !token() || typeof state === 'undefined') return;
-    bootstrapped = true;
-    try {
-      const remote = absorbRemote(await request('get'));
-      if (Number(remote.version) > 0) {
-        const changed = applySnapshot(remote.data);
-        if (changed && baseSaveState) baseSaveState();
-        if (changed && typeof render === 'function') render();
-      } else if (writeCollections.includes('payments')) {
-        // Only owner/admin can initialize the complete shared state.
-        await push();
-      }
-      document.dispatchEvent(new CustomEvent('krug:cloud-state', {detail:{direction:'bootstrap',version:cloudVersion,changed:false,read:[...readCollections],write:[...writeCollections]}}));
-    } catch (error) {
-      bootstrapped = false;
-      console.warn('[KRUG CRM] cloud bootstrap failed', error?.code || error?.message || error);
-    }
+    if(bootstrapped||booting||!token()||typeof state==='undefined')return;
+    booting=true;const g=generation;
+    const before=Object.fromEntries(COLLECTIONS.map(k=>[k,clone(state[k]||[])]));
+    try{
+      const remote=await request('get');if(g!==generation||!remote)return;
+      absorbRemote(remote);
+      const confirmed=remoteWrite(remote.data),draft=savedDraft();
+      const local=snapshot(),start=Object.fromEntries(writeCollections.map(k=>[k,before[k]||[]]));
+      const initial=core.mergeSnapshots(start,local,confirmed);
+      const desired=draft?core.mergeSnapshots(draft.base,draft.local,initial.result):initial;
+      baseline=confirmed;bootstrapped=true;
+      const changed=applySnapshot({...remote.data,...desired.result});
+      if(baseSaveState)baseSaveState();persist();queueRender(changed);
+      if(draft?.conflicted||initial.conflicts.length||desired.conflicts.length)markBlocked('Черновик конфликтует с изменениями другого устройства.',true);
+      else if(dirty())schedulePush();
+      document.dispatchEvent(new CustomEvent('krug:cloud-state',{detail:{direction:'bootstrap',version:cloudVersion,changed,read:[...readCollections],write:[...writeCollections]}}));
+    }catch(error){if(g===generation)notice('Нет связи с CRM. Данные не подтверждены.');}
+    finally{if(g===generation)booting=false;}
   }
-
   function reset() {
-    overview = null;
-    clearTimeout(pushTimer);pushTimer=null;
-    syncing = false;
-    bootstrapped = false;
-    readCollections = [];
-    writeCollections = [];
-    cloudVersion = 0;
-    sessionStorage.removeItem(VERSION_KEY);
-    if (token()) setTimeout(() => bootstrap().catch(() => {}), 0);
+    const key=String(currentUser()?.id||'')+':'+String(currentRole());
+    if(key===ownerKey&&(bootstrapped||booting))return;
+    ownerKey=key;generation++;clearTimeout(pushTimer);pushTimer=null;
+    overview=null;syncing=false;bootstrapped=false;booting=false;blocked=false;conflicted=false;baseline=null;
+    readCollections=[];writeCollections=[];cloudVersion=0;sessionStorage.removeItem(VERSION_KEY);notice('');
+    if(token())setTimeout(()=>bootstrap().catch(()=>{}),0);
   }
 
   if (baseSaveState) {
@@ -172,25 +217,27 @@
     if (!token()) return;
     (bootstrapped ? pull({renderAfter:true}) : bootstrap()).catch(() => {});
   }, 30000);
-  setInterval(() => { if (!bootstrapped && token()) bootstrap().catch(() => {}); }, 3000);
-  setTimeout(bootstrap, 500);
+  setInterval(() => { if (!bootstrapped && token()) bootstrap().catch(() => {}); if(pendingRender&&!editing())renderWhenIdle(); }, 1000);
+  setTimeout(reset, 100);
 
   window.KrugCloudState = {
-    pull, push, bootstrap, reset,
+    pull, push, bootstrap, reset, renderWhenIdle,
+    ready:()=>bootstrapped,
+    hasPending:()=>Boolean(dirty()||syncing||blocked),
     async adjustWallet(payload){
-      if(!token()||!bootstrapped||syncing||pushTimer||!readCollections.includes('walletChanges'))throw Error('Дождитесь синхронизации и повторите.');
+      if(!token()||!bootstrapped||syncing||pushTimer||dirty()||blocked||!readCollections.includes('walletChanges'))throw Error('Дождитесь синхронизации и повторите.');
       if(payload.version!==cloudVersion)throw Error('Данные изменились. Откройте копилку заново.');
       syncing=true;
       try{
         const remote=absorbRemote(await request('walletAdjust',payload));
-        applySnapshot(remote.data);
+        applySnapshot(remote.data);baseline=remoteWrite(remote.data);persist();
         if(baseSaveState)baseSaveState();
         render();
       }catch(err){
         if(err.code==='LEDGER_INVALID')throw err;
         if(err.status===409){
           const latest=absorbRemote(await request('get'));
-          applySnapshot(latest.data);
+          applySnapshot(latest.data);baseline=remoteWrite(latest.data);persist();
           if(baseSaveState)baseSaveState();
           render();
           throw Error('Данные изменились. Откройте копилку заново.');

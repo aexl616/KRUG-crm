@@ -33,24 +33,7 @@ function studioTabs(){
       const update=()=>warning.hidden=status.value!=='завершено';
       status.addEventListener('change',update);update();
     }
-    const input=form.elements.client;
-    if(!editingBookingId){
-      const list=document.createElement('datalist');
-      list.id='studio-people';
-      const clients=state.clients.filter(canViewClient);
-      for(const client of clients){
-        const o=document.createElement('option');
-        o.value=client.name;o.label=[client.phone,client.telegram].filter(Boolean).join(' · ');
-        list.append(o);
-      }
-      
-      input.addEventListener('change',()=>{
-        const matches=clients.filter(c=>c.name===input.value);
-        if(matches.length===1)for(const k of ['phone','telegram']){
-          if(!form.elements[k].value)form.elements[k].value=matches[0][k]||'';
-        }
-      });
-    }
+    KrugClientPicker.bind(form);
   }
   function markNow(){
     if(!$('.calendar-grid'))return;
@@ -99,6 +82,7 @@ function studioTabs(){
     if(view==='bookings')document.querySelectorAll('.krug-nav [data-view=calendar],.mobile-tabs [data-view=calendar]').forEach(n=>n.classList.add('active'));
     const form=$('#bookingModalForm');
     if(form)quickForm(form);
+    document.querySelectorAll('#bookingForm').forEach(f=>KrugClientPicker.bind(f));
     document.querySelectorAll('#bookingModalForm,#bookingForm,#paymentForm').forEach(setupMixing);
     if(view==='settings'){
       fold($('#userForm')?.closest('section'),'＋ Добавить сотрудника');

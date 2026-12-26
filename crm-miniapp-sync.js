@@ -97,7 +97,7 @@
   function mergeClients(remoteClients) {
     const remoteIds = new Set(remoteClients.filter(Boolean).map(row => String(row.id || '')).filter(Boolean));
     const original = Array.isArray(state.clients) ? state.clients : [];
-    const current = cleanMiniAppClients(original).filter(client => client?.source !== 'miniapp' || remoteIds.has(String(client.miniAppClientId || '').trim()));
+    const current = cleanMiniAppClients(original).filter(client => client?.source !== 'miniapp' || remoteIds.has(String(client.miniAppClientId || '').trim()) || (state.bookings||[]).some(b=>b.clientId===client.id) || (state.payments||[]).some(p=>p.clientId===client.id));
     const byMiniAppId = new Map(current.filter(Boolean).filter(client => client.miniAppClientId).map(client => [String(client.miniAppClientId), client]));
     const result = [...current];
     let changed = JSON.stringify(original) !== JSON.stringify(current);
@@ -105,7 +105,7 @@
     for (const remote of remoteClients) {
       if (!remote?.id || !String(remote.name || '').trim()) continue;
       const remoteId = String(remote.id);
-      const existing = current.find(client => remote.legacyCrmId && client.id === remote.legacyCrmId) || byMiniAppId.get(remoteId) || current.find(client => client.id === localClientId(remoteId));
+      const existing = result.find(client => remote.legacyCrmId && client.id === remote.legacyCrmId) || byMiniAppId.get(remoteId) || result.find(client => client.id === localClientId(remoteId)) || result.find(client=>KrugClientPicker.nick(remote.telegram)&&KrugClientPicker.nick(client.telegram)===KrugClientPicker.nick(remote.telegram)&&(!client.telegramUserId||!remote.telegramUserId||String(client.telegramUserId)===String(remote.telegramUserId)));
       const next = {
         ...(existing || {}),
         id: existing?.id || localClientId(remoteId),
@@ -265,14 +265,15 @@
   }
 
   async function syncNow() {
+    if (window.KrugCloudState?.enabled()&&(!window.KrugCloudState.ready()||window.KrugCloudState.hasPending()))return;
     if (!currentUser() || syncing || (!(typeof studioManagementToken==='function' && studioManagementToken()) && !sessionStorage.getItem(TOKEN_KEY))) return;
     if (typeof state === 'undefined' || typeof saveState !== 'function') return;
     syncing = true;
     try {
       const [overview, bookings] = await Promise.all([request('overview'), request('bookingsOverview')]);
-      if (!overview || !bookings) return;
+      if (!overview || !bookings || (window.KrugCloudState?.enabled()&&window.KrugCloudState.hasPending())) return;
       const fingerprint = JSON.stringify({
-        clients: (overview.clients || []).map(row => [row.id,row.updatedAt,row.category,row.banned,row.loyaltyBalance]),
+        clients: (overview.clients || []).map(row => [row.id,row.updatedAt,row.category,row.banned,row.loyaltyBalance,row.telegram,row.legacyCrmId]),
         bookings: (bookings || []).map(row => [row.id,row.status,row.autoReason,row.date,row.startTime,row.endTime,row.paymentStatus,row.paidAt,row.paidAmount,row.paymentMethod,row.bonusReserved,row.amountDue,row.staffId,row.staffName])
       });
       if (fingerprint === lastFingerprint) return;
@@ -285,7 +286,8 @@
 
       if (clientResult.changed || bookingResult.changed || paymentChanged) {
         saveState();
-        if (canRenderSafely() && typeof render === 'function') render();
+        if(window.KrugCloudState)window.KrugCloudState.renderWhenIdle();
+        else if (canRenderSafely() && typeof render === 'function') render();
         document.dispatchEvent(new CustomEvent('krug:miniapp-synced', {
           detail: { clients: (overview.clients || []).length, bookings: remoteBookings.length }
         }));

@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const app=fs.readFileSync(require.resolve('../app.js'),'utf8'),sales=fs.readFileSync(require.resolve('../sales.js'),'utf8');
 const state={clients:[],bookings:[],studioBlocks:[],payments:[]};
-const ctx={state,crypto:require('node:crypto'),KrugFinance:require('../finance-core.js'),studioTimestamp:(d,t)=>Date.parse(d+'T'+t+'Z')};
+const ctx={KrugClientPicker:require('../client-picker.js'),state,crypto:require('node:crypto'),KrugFinance:require('../finance-core.js'),studioTimestamp:(d,t)=>Date.parse(d+'T'+t+'Z')};
 const part=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
 vm.runInNewContext(part(app,'function normalizedPhone','function findClient')+part(app,'function bookingStartMinutes','function employeeConflictsForBooking')+part(sales,'function prepareCertificate','function dialog('),ctx);
 const p={id:'a',saleStatus:'active',certificateCode:'1234'};

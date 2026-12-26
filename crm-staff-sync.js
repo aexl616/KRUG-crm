@@ -85,7 +85,8 @@
         }
       });
       if (typeof saveState === 'function') saveState();
-      if (renderAfter && typeof render === 'function') render();
+      if(renderAfter&&window.KrugCloudState)window.KrugCloudState.renderWhenIdle();
+      else if (renderAfter && typeof render === 'function') render();
       return rows || [];
     } catch (error) {
       if (error.status !== 403) console.warn('[KRUG CRM] staff reconcile failed', error.code || error.message);

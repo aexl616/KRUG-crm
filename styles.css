@@ -3911,3 +3911,12 @@ button.list-item:hover {
     padding: 4px 8px;
   }
 }
+
+.krug-client-picker { display:flex; align-items:center; position:relative; min-width:0; }
+.krug-client-picker > input { width:100%; min-width:0; padding-right:34px; }
+.krug-client-toggle { position:absolute; right:6px; border:0; background:transparent; color:inherit; font-size:20px; cursor:pointer; padding:4px 8px; }
+.krug-client-picker .client-suggestions { max-height:220px; overflow:auto; z-index:200; }
+.krug-client-picker .client-suggestion { width:100%; text-align:left; }
+.krug-client-picker .client-suggestion small { margin-left:auto; }
+#krug-sync-notice { position:fixed; z-index:9999; bottom:calc(80px + env(safe-area-inset-bottom,0px)); right:16px; max-width:min(420px,calc(100vw - 32px)); padding:12px; background:#202020; color:#fff; border:1px solid #ff6633; border-radius:12px; box-shadow:0 6px 22px #0006; font-size:13px; }
+#krug-sync-notice button { margin:8px 4px 0 0; padding:6px 10px; border:1px solid #555; border-radius:6px; background:#292929; color:#fff; cursor:pointer; }

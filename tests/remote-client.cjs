@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const sales=fs.readFileSync(require.resolve('../sales.js'),'utf8'),app=fs.readFileSync(require.resolve('../app.js'),'utf8');
 const state={clients:[],payments:[]};
-const ctx={state,crypto:require('node:crypto')};
+const ctx={KrugClientPicker:require('../client-picker.js'),state,crypto:require('node:crypto')};
 vm.runInNewContext(app.slice(app.indexOf('function normalizedPhone'),app.indexOf('function findClient('))+sales.slice(sales.indexOf('function newSaleClient'),sales.indexOf('function dialog(')),ctx);
 const data={certName:'  Клиент  ',certTelegram:' @test_123 '};
 const client=ctx.newSaleClient(data,'2026-12-25');
