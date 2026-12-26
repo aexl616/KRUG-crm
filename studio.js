@@ -20,15 +20,6 @@ function studioTabs(){
     node.addEventListener('invalid',()=>d.open=true,true);
   }
   function quickForm(form){
-    const more=document.createElement('details');
-    more.className='studio-more full';
-    more.innerHTML='<summary>Контакты и комментарий</summary><div class="form-grid"></div>';
-    for(const key of ['phone','telegram','comment']){
-      const field=form.elements[key];
-      if(field)more.lastChild.append(field.closest('.field'));
-    }
-    form.querySelector('#bookingConflictWarning').before(more);
-    more.addEventListener('invalid',()=>more.open=true,true);
     const when=document.createElement('span');
     when.className='studio-when';
     const updateTime=()=>{
@@ -43,7 +34,7 @@ function studioTabs(){
       status.addEventListener('change',update);update();
     }
     const input=form.elements.client;
-    if(!editingBookingId && !input.hasAttribute('list')){
+    if(!editingBookingId){
       const list=document.createElement('datalist');
       list.id='studio-people';
       const clients=state.clients.filter(canViewClient);
@@ -52,7 +43,7 @@ function studioTabs(){
         o.value=client.name;o.label=[client.phone,client.telegram].filter(Boolean).join(' · ');
         list.append(o);
       }
-      input.setAttribute('list',list.id);form.append(list);
+      
       input.addEventListener('change',()=>{
         const matches=clients.filter(c=>c.name===input.value);
         if(matches.length===1)for(const k of ['phone','telegram']){

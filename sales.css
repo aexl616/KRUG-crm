@@ -128,3 +128,7 @@ dialog.wallet-editor{width:min(460px,94vw);max-height:90dvh;padding:22px;color:#
 .extra-row label{display:grid;gap:6px;min-width:0;font-size:13px}
 .extra-row input,.extra-row select{min-width:0;width:100%}
 @media(max-width:600px){.extra-row{grid-template-columns:1fr 1fr 36px}.extra-row label:first-child{grid-column:1/-1}}
+body .calendar-booking[data-calendar-booking],body .calendar-booking[data-calendar-studio-block]{cursor:pointer!important;pointer-events:auto!important}
+body .calendar-booking.selected,body .crm-booking-row.selected{outline:2px solid #ff6934!important;outline-offset:-2px;box-shadow:inset 0 0 0 999px #ff692018!important}
+:is(#bookingModalForm,#bookingForm) .field:has(>input[name="telegram"]){grid-column:auto}
+body .booking-tip-fields[hidden],body [data-pay12][hidden]{display:none!important}

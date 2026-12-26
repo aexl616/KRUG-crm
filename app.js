@@ -2742,14 +2742,12 @@ function renderBookingModal() {
           <input type="hidden" name="id" value="${booking.id || ""}" />
           <div class="field">
             <label>Клиент</label>
-            <input name="client" required value="${booking.client || ""}" />
+            <input name="client" required value="${escapeSettingsText(booking.client)}" />
           </div>
-          <div class="field">
-            <input type="hidden" name="phone" value="">
-          </div>
+          <input type="hidden" name="phone" value="">
           <div class="field">
             <label>Telegram</label>
-            <input name="telegram" value="${booking.telegram || ""}" />
+            <input name="telegram" placeholder="@username" autocapitalize="none" value="${escapeSettingsText(booking.telegram)}" />
           </div>
           <div hidden>
             <select name="categoryId" id="bookingCategorySelect">
@@ -2782,11 +2780,7 @@ function renderBookingModal() {
             <input name="amount" id="bookingAmountInput" class="${fieldLocks.price ? "catalog-locked" : ""}" type="number" min="0" step="0.01" required value="${amountValue}" ${fieldLocks.price ? "readonly" : ""} />
             <span class="field-note ${fieldLocks.price || fieldLocks.duration ? "locked" : ""}" data-service-lock-hint>${serviceLockHint(service)}</span>
           </div>
-          <div class="field">
-            <label>Сотрудник</label>
-            <select name="employeeId" class="${currentRole() === "engineer" ? "catalog-locked" : ""}" aria-readonly="${currentRole() === "engineer"}">${employeeOptions.map((user) => `<option value="${user.id}" ${((booking.employeeId || "") === user.id || (booking.employee || defaultEmployee) === user.name) ? "selected" : ""}>${user.name}${user.active === false ? " · неактивен" : ""}</option>`).join("")}</select>
-            ${currentRole() === "engineer" ? '<span class="field-note locked">Звукорежиссёр — AE XL.</span>' : ""}
-          </div>
+          <input type="hidden" name="employeeId" value="${escapeSettingsText(booking.employeeId||studioEngineer()?.id||'')}">
           <div class="field">
             <label>Статус</label>
             <select name="status">${bookingStatuses.map((item) => `<option value="${item}" ${status === item ? "selected" : ""}>${statusTitle(item)}</option>`).join("")}</select>
@@ -3009,16 +3003,14 @@ function renderBookingForm() {
         <div class="field">
           <label>Имя клиента</label>
           <div class="client-picker">
-            <input name="client" id="clientInput" autocomplete="off" required value="${booking.client || ""}" />
+            <input name="client" id="clientInput" autocomplete="off" required value="${escapeSettingsText(booking.client)}" />
             <div class="client-suggestions" id="clientSuggestions"></div>
           </div>
         </div>
-        <div class="field">
-          <input type="hidden" name="phone" value="">
-        </div>
+        <input type="hidden" name="phone" value="">
         <div class="field">
           <label>Telegram</label>
-          <input name="telegram" value="${booking.telegram || ""}" />
+          <input name="telegram" placeholder="@username" autocapitalize="none" value="${escapeSettingsText(booking.telegram)}" />
         </div>
         <div class="field">
           <label>Категория услуги</label>
@@ -3050,11 +3042,7 @@ function renderBookingForm() {
           <span class="field-note" id="priceHint">${priceRule.hint}</span>
           <span class="field-note ${fieldLocks.price || fieldLocks.duration ? "locked" : ""}" data-service-lock-hint>${serviceLockHint(selectedServiceItem)}</span>
         </div>
-        <div class="field">
-          <label>Сотрудник</label>
-          <select name="employeeId" class="${currentRole() === "engineer" ? "catalog-locked" : ""}" aria-readonly="${currentRole() === "engineer"}">${employeeOptions.map((user) => `<option value="${user.id}" ${((booking.employeeId || "") === user.id || (booking.employee || defaultUser) === user.name) ? "selected" : ""}>${user.name}${user.active === false ? " · неактивен" : ""}</option>`).join("")}</select>
-          ${currentRole() === "engineer" ? '<span class="field-note locked">Звукорежиссёр — AE XL.</span>' : ""}
-        </div>
+        <input type="hidden" name="employeeId" value="${escapeSettingsText(booking.employeeId||studioEngineer()?.id||'')}">
         <div class="field">
           <label>Статус</label>
           <select name="status">${bookingStatuses.map((status) => `<option value="${status}" ${((booking.status || generalSettings().defaultBookingStatus) === status) ? "selected" : ""}>${statusTitle(status)}</option>`).join("")}</select>

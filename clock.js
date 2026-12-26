@@ -49,6 +49,11 @@ function openSessionReview(b){
  const e=f.elements,minutes=bookingDurationMinutes(b),primaryMinutes=bookingDurationMinutes(b.studioLines?.[0]||b);
  f.closest('section').querySelector('h2').textContent='Расчёт сессии';
  f.querySelector('.modal-actions').insertAdjacentHTML('beforebegin','<div class="field full"><label>Результат сессии<select name="outcome"><option value="done">Завершена по плану</option><option value="early">Закончил раньше</option><option value="long">Продлил</option><option value="absent">Не пришёл</option></select></label><div class="actions">'+(isManagerRole()?'<button type="button" class="btn secondary" data-session-sale>+ Продажа</button><button type="button" class="btn secondary" data-session-tip>Чаевые</button>':'')+'</div></div>');
+ if(e.pay11){
+  e.external12.disabled=false;e.pay11.disabled=false;e.pay11.closest('[data-pay12]').hidden=false;
+  f.querySelector('.booking-tip-fields').hidden=false;e.bookingTipAmount.disabled=false;
+  e.pay11.dispatchEvent(new Event('change',{bubbles:true}));
+ }
  e.status.closest('.field').hidden=true;e.status.value='завершено';
  const submit=f.querySelector('[type=submit]');
  e.outcome.closest('label').insertAdjacentHTML('afterend','<details class="session-exact"><summary>Уточнить время и цену основной услуги</summary><label>Минут основной услуги<input type="number" min="1" max="1440" step="1" name="actualMinutes"></label><label>Согласованная стоимость, ₽<input type="number" min="0" step="0.01" name="actualPrice"></label><p class="muted" data-minimum-hour hidden></p></details>');
@@ -70,6 +75,7 @@ function openSessionReview(b){
  exact.ontoggle=ev=>{if(!ev.target.open){e.actualMinutes.value='';e.actualPrice.value='';syncMinimum();}};
  function adjust(){
  const mode=e.outcome.value;
+ if(e.pay11)e.pay11.required=mode!=='absent';
  e.status.value=mode==='absent'?'отменено':'завершено';
  submit.textContent=mode==='absent'?'Отметить неявку':'Завершить и сохранить';
  if(mode==='early'&&minutes<=60){exact.open=true;e.actualMinutes.focus();}

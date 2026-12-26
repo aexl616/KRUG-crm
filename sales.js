@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const esc=escapeSettingsText;
-const remote=s=>!!s && !/на студии|очно|аренд|запис|час работы/i.test(s.name||'') && (s.deliveryMode==='remote'||/онлайн|online|дистанц|удал[её]н/i.test(s.name||'')||s.categoryId==='design'||/день|дн[ея]|сут|недел/i.test(s.duration||'')||['svc-mixing','svc-mastering','svc-podcast-mix','svc-ghost'].includes(s.id));
+const remote=s=>!!s&&!['hourly-recording','hourly-rent','svc-work-hour','svc-podcast-record'].includes(s.id)&&s.categoryId!=='rent'&&!/^(запись( подкаста)?|час(ы)? работы|аренда( .*)?)$/i.test(String(s.name||'').trim());
 const arrangementMinimum=s=>s?.id==='svc-arrangement'||/^аранжировка$/i.test(s?.name?.trim()||'')?4000:0;
 const saleServices=()=>catalogServices().filter(s=>s.active!==false&&remote(s));
 const rows=()=>state.payments||[];
@@ -191,6 +191,14 @@ function updateExtras(f){
  const amount=Studio11.terms(Object.fromEntries(new FormData(f)),old,base).amount+Number(e.bookingTipAmount?.value||0);
  root.querySelector('[data-extra-total]').textContent=items.length?'Всего '+(total/60).toLocaleString('ru-RU')+' ч · '+money(amount):'';
  const hint=f.querySelector('[data-fin11] output');if(hint)hint.hidden=!!items.length;
+ if(items.length&&e.pay11?.value){
+ const d=Object.fromEntries(new FormData(f)),a=Studio11.terms(d,old,base),out={};
+ for(const [i,x] of [{serviceId:d.serviceId,service:serviceById(d.serviceId)?.name,duration:d.duration,base:Number(d.amount)},...items].entries()){
+ const o=Krug11.calculate({...a,...x,amount:base?a.amount*x.base/base:0,tip:i?0:d.bookingTipAmount,performer:a.external12?'out':d.employeeId,hours:bookingDurationMinutes(x)/60});
+ for(const r of o.roles)if(r.id==='out')out[r.role]=(out[r.role]||0)+r.value;
+ }
+ for(const [k,v] of Object.entries(out))root.querySelector('[data-extra-total]').textContent+=' · Аутсорс '+k+' '+money(v/100);
+ }
  if(f.id==='bookingModalForm')updateBookingConflictWarning();
  }catch(err){root.querySelector('[data-extra-total]').textContent=err.message;e.extraStudio.value='invalid'}
 }
@@ -233,7 +241,7 @@ function withTipForm(fn){return function(...args){
  if(!current||sessionPhase(current)==='before')html=html.replace(/<select name="status">[\s\S]*?<\/select>/,part=>part.replace(/<option value="(?:в процессе|завершено|отменено)"[^>]*>[^<]*<\/option>/g,''));
  if(!allowed()||args[0]?.saleKind==='remote')return html;
  const old=state.bookings.find(b=>b.id===editingBookingId)?.bookingTip||{};
- const fields=extraForm(current)+Studio11.fields(current||{})+`<details class="field full booking-tip-fields" ${old.amount?'open':''}><summary>Чаевые</summary><label>Сумма, ₽<input type="number" min="0" max="1000000" step="0.01" name="bookingTipAmount" value="${Number(old.amount)||0}"></label></details>`;
+ const fields=extraForm(current)+Studio11.fields(current||{},false,true)+`<details hidden class="field full booking-tip-fields" ${old.amount?'open':''}><summary>Чаевые</summary><label>Сумма, ₽<input type="number" min="0" max="1000000" step="0.01" disabled name="bookingTipAmount" value="${Number(old.amount)||0}"></label></details>`;
  return html.replace(/(<div class="field full">\s*<label>Комментарий<\/label>)/,fields+'$1');
 };}
 renderBookingModal=withTipForm(bookingOnly(renderBookingModal));renderBookingForm=withTipForm(bookingOnly(renderBookingForm));
@@ -256,7 +264,8 @@ const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=servic
  result.duration=Number(data.actualMinutes)+' мин';result.amount=round(data.actualPrice);result.pricingSource='actual';result.pricingType='manual';result.appliedTierHours=null;delete result.actualDurationMinutes;delete result.billableMinutes;
  }
  if(data.outcome)result.sessionOutcome=data.outcome;
- if(allowed()&&data.pay11){
+ if(allowed()&&data.category11){
+  if(result.status==='завершено'&&!data.pay11&&!old?.fin11?.method)throw Error('Закройте сессию с выбором оплаты');
   const base=!old?.studioLines&&old?.fin11&&Number(result.amount)===old.amount&&Number(data.amount)===old.amount?old.fin11.base:result.amount;
   result.fin11=Studio11.terms(data,old,base);
   result.amount=result.fin11.amount;
@@ -269,6 +278,9 @@ const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=servic
  const {studio}=KrugFinance.tipSplit(amt,percent);
  const oldTip=old?.bookingTip;
  result.bookingTip={amount:amt,employeePercent:percent,distributionSnapshot:oldTip?.distributionSnapshot&&Number(oldTip.amount)===amt&&Number(oldTip.employeePercent)===percent&&old.serviceCategoryId===result.serviceCategoryId&&Number(oldTip.distributionSnapshot.amount)===studio?oldTip.distributionSnapshot:KrugFinance.tipAllocation(result,studio,state.settings.distribution)};
+ }
+ if(result.fin11&&result.status==='завершено'){
+  for(const [i,x] of (result.studioLines||[result]).entries())if(Krug11.calculate({...result.fin11,...x,hours:bookingDurationMinutes(x)/60,tip:i?0:result.bookingTip?.amount}).left<0)throw Error('Стоимость услуги не покрывает обязательные выплаты');
  }
  return result;};
 document.addEventListener('change',e=>{const el=e.target;if(!el.matches('#bookingCategorySelect,#categorySelect')||!el.closest('#bookingModalForm,#bookingForm'))return;e.stopImmediatePropagation();const form=el.form,select=form.elements.serviceId,options=allCatalog().filter(s=>s.active!==false&&!remote(s)&&s.categoryId===el.value);select.innerHTML=options.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');if(options[0]){applyBookingServiceFields(options[0],form);if(typeof updateBookingConflictWarning==='function')updateBookingConflictWarning();}},true);
@@ -363,7 +375,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  const old=rows().find(p=>p.id===id);if(old)kind=old.saleKind;
  if(old?.redemption||old?.saleKind==='certExtra')return alert('Сертификат уже использован. Расчёт доступен в отчётах.');
  const d=document.createElement('dialog');d.id='krugSaleDialog';d.className='card sale-dialog';d.setAttribute('aria-labelledby','sale-title');
- const clients=(state.clients||[]).filter(c=>c.id),employees=(state.users||[]).filter(u=>u.active!==false);
+ const clients=(state.clients||[]).filter(c=>c.id),employees=[...(state.users||[]).filter(u=>u.active!==false),{id:'out',name:'Аутсорс'}];
  const services=saleServices();if(old?.saleKind==='remote'&&!services.some(s=>s.id===old.serviceId))services.push({id:old.serviceId,name:old.service,price:old.orderAmount??old.amount});
  const date=old?.orderDate||old?.date||draft.date||session?.date||todayKey();const selected=old?.serviceId||services[0]?.id||'';
  const opts=(arr,val,lab,sel)=>arr.map(x=>`<option value="${esc(val(x))}" ${val(x)===sel?'selected':''}>${esc(lab(x))}</option>`).join('');
@@ -443,6 +455,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  function split(){if(!el.tipMode)return;const mode=el.tipMode.value;if(mode!=='custom')el.tipPercent.value=mode==='employee'?100:0;const percent=Number(el.tipPercent.value)||0;d.querySelector('[data-tip-percent]').hidden=mode!=='custom';d.querySelector('[data-tip-employee]').hidden=percent<=0;el.employeeId.required=percent>0;d.querySelector('[data-tip-preview]').textContent='Студии '+money(round(Number(el.amount.value||0)*(100-percent)/100))+' · сотруднику '+money(round(Number(el.amount.value||0)*percent/100));}
  if(el.tipMode){el.tipMode.value=old?.tipPercent===100?'employee':old?.tipPercent>0?'custom':'studio';f.addEventListener('input',split);split();}
  f.onsubmit=e=>{e.preventDefault();if(!allowed()||!f.reportValidity())return;const data=Object.fromEntries(new FormData(f)),s=services.find(x=>x.id===data.serviceId),creating=allowNew&&data.clientId==='__new',client=state.clients.find(c=>c.id===data.clientId),emp=employees.find(u=>u.id===data.employeeId),fin11=Studio11.terms(data,old,round(data.amount)),amount=fin11.amount,pct=kind==='tip'?Number(data.tipPercent):0;if(!Number.isFinite(amount)||amount<=0||amount>10000000||pct<0||pct>100||pct>0&&!emp||kind==='remote'&&!client&&!creating||kind==='remote'&&(!s||!emp||data.deadline<dateOffset(data.date,2)||data.deadline>dateOffset(data.date,30)))return alert('Проверьте сумму, клиента, сотрудника и срок (2–30 дней).');
+ if(kind==='remote'&&Krug11.calculate({...fin11,saleKind:'remote'}).left<0)return alert('Недостаточно средств для начислений');
  if(kind==='remote'&&fin11.base<arrangementMinimum(s))return alert('Минимальная стоимость аранжировки — 4 000 ₽.');
  const isPaid=kind!=='remote'||data.saleStatus!=='cancelled',cashAmount=isPaid?amount:0;
  if(kind==='remote'&&old&&old.saleStatus!=='cancelled'&&data.saleStatus==='cancelled'&&!confirm('Отменить заказ? Сумма будет исключена из кассы и копилок CRM.'))return;
