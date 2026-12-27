@@ -34,6 +34,13 @@ function load({rpcResult={id:bookingId,status:'in_progress'},rpcError=null}={}){
 function req(body,token='secret-admin-token'){
   return {method:'POST',headers:{authorization:`Bearer ${token}`},body};
 }
+test('CRM cannot ban a Telegram account',async()=>{
+  const {handler,calls}=load(),res=response();
+  await handler(req({action:'setBan',telegramUserId:123456,banned:true}),res);
+  assert.equal(res.statusCode,400);
+  assert.equal(res.body.error,'UNKNOWN_ACTION');
+  assert.equal(calls.length,0);
+});
 
 test('startBooking calls only the start RPC with authenticated admin token and booking id',async()=>{
   const {handler,calls}=load();const res=response();

@@ -42,20 +42,46 @@ function markAbsent(b){
  if(!canChangeBookingStatus(b)||!confirm('Отметить неявку и освободить время?'))return;
  updateBookingStatus(b.id,'отменено');b.autoReason='no_show';saveState();render();
 }
-function openSessionReview(b){
- if(!canChangeBookingStatus(b)||!['running','due'].includes(sessionPhase(b)))return;
+function openSessionReview(b,payment=null){
+ if(payment){
+  if(!canViewPayment()||!canEditBooking(b)||b.status!=='завершено'||paymentForBooking(b.id)?.id!==payment.id)return;
+ }else if(!canChangeBookingStatus(b)||!['running','due'].includes(sessionPhase(b)))return;
  editingBookingId=b.id;bookingModalOpen=true;render();
  const f=document.querySelector('#bookingModalForm');if(!f)return;
  const e=f.elements,minutes=bookingDurationMinutes(b);
- f.closest('section').querySelector('h2').textContent='Расчёт сессии';
- f.querySelector('.modal-actions').insertAdjacentHTML('beforebegin','<input type="hidden" name="outcome" value="done">');
+ f.closest('section').querySelector('h2').textContent=payment?'Редактировать оплату':'Расчёт сессии';
+ if(!payment)f.querySelector('.modal-actions').insertAdjacentHTML('beforebegin','<input type="hidden" name="outcome" value="done">');
  if(e.pay11){
   e.artist12.disabled=false;e.artist12.closest('[data-artist12]').hidden=false;e.pay11.disabled=false;e.pay11.closest('[data-pay12]').hidden=false;
   f.querySelector('.booking-tip-fields').hidden=false;e.bookingTipAmount.disabled=false;
+  if(payment&&!e.pay11.value)e.pay11.value=payment.method;
   e.pay11.dispatchEvent(new Event('change',{bubbles:true}));
  }
  e.status.closest('.field').hidden=true;e.status.value='завершено';
  const submit=f.querySelector('[type=submit]');
+ if(payment){
+  submit.textContent='Сохранить оплату';
+  f.closest('[role=dialog]').setAttribute('aria-label','Редактировать оплату');
+  f.querySelectorAll('.ux-form-intro').forEach(node=>node.remove());
+  const terms=f.querySelector('[data-fin11]');
+  if(terms){
+   f.prepend(terms);
+   const context=document.createElement('strong');
+   context.className='full';
+   context.textContent=[b.clientName||b.client,b.serviceName||b.service,money(payment.amount)].join(' · ');
+   terms.before(context);
+  }
+  f.dataset.paymentId=payment.id;
+  f.querySelectorAll('[data-action="cancelBookingFromModal"],[data-action="deleteBookingFromModal"],[data-action="completeBookingFromModal"]').forEach(x=>x.remove());
+  f.addEventListener('submit',event=>{
+   const current=state.bookings.find(x=>x.id===b.id);
+   if(!canViewPayment()||current?.status!=='завершено'||paymentForBooking(b.id)?.id!==payment.id){
+    event.preventDefault();event.stopImmediatePropagation();alert('Оплата изменилась. Откройте её заново.');return;
+   }
+   e.status.value='завершено';
+  },true);
+  return;
+ }
  submit.textContent='Завершить и сохранить';
  f.addEventListener('submit',event=>{
  const n=combinedMinutes(e.duration.value,e.extraStudio?.value);

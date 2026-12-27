@@ -111,7 +111,7 @@
     const bookingHistory = [...stats.bookings].sort((a,b)=>`${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
     const insights = clientInsights(stats);
     const telegram = normalizedTelegram(client.telegram);
-    return `<section class="krug-client-detail">${isManagerRole()?`<button class="btn secondary" data-profile12="${esc(client.id)}">Редактировать</button>`:''}
+    return `<section class="krug-client-detail">${isManagerRole()?`<div class="client-card-tools"><button type="button" class="btn secondary" data-profile12="${esc(client.id)}">Редактировать</button><button type="button" class="btn danger" data-remove-profile="${esc(client.id)}">Удалить</button></div>`:''}
       <header class="krug-client-hero"><button class="krug-back" type="button" data-action="backToClients">← Клиенты</button><div class="krug-client-identity"><span class="avatar client-avatar large">${initials(client.name)}</span><div><div class="krug-client-title-line"><h1>${esc(client.name)}</h1><span class="client-status">${esc(client.status||'Новый')}</span></div><p>${telegram?`<a href="https://t.me/${encodeURIComponent(telegram)}" target="_blank" rel="noreferrer">@${esc(telegram)}</a>`:''}</p></div></div><div class="krug-client-actions">${canCreateBooking()?`<button class="btn" type="button" data-new-booking-client="${client.id}">+ Новая запись</button>`:''}${client.phone?`<a class="btn secondary" href="tel:${esc(client.phone)}">Позвонить</a>`:''}${telegram?`<a class="btn secondary" href="https://t.me/${esc(telegram)}" target="_blank" rel="noreferrer">Telegram</a>`:''}</div></header>
       <div class="krug-client-summary"><div><span>Посещений</span><strong>${stats.completedBookings}</strong></div><div><span>Следующая запись</span><strong>${stats.nextBooking?`${formatDate(stats.nextBooking.date)} · ${esc(stats.nextBooking.time)}`:'—'}</strong></div>${canViewPayment()&&generalSettings().showClientFinance?`<div><span>Оплачено всего</span><strong>${money(stats.totalRevenue)}</strong></div>`:''}<div><span>Последний визит</span><strong>${stats.lastBookingDate?formatDate(stats.lastBookingDate):'—'}</strong></div></div>
       <div class="krug-client-columns"><main><section class="crm-clean-section"><div class="crm-section-head"><div><h2>История записей</h2><p>Новые сверху.</p></div></div><div class="krug-client-bookings">${bookingHistory.map(renderClientBookingHistoryItem).join('')||renderEmptyState('Записей пока нет','История появится после первой записи клиента.')}</div></section>${canViewPayment()&&generalSettings().showClientFinance?`<details class="krug-collapsible"><summary>Финансы клиента <span>${money(stats.totalRevenue)}</span></summary><div class="krug-detail-grid"><div><span>Средний чек</span><strong>${money(stats.averageCheck)}</strong></div><div><span>Платежей</span><strong>${stats.paymentCount}</strong></div><div><span>Без платежа</span><strong>${stats.unpaidBookings.length}</strong></div><div><span>Последний платёж</span><strong>${stats.lastPayment?`${formatDate(stats.lastPayment.date)} · ${money(stats.lastPayment.amount)}`:'—'}</strong></div></div></details>`:''}</main>
@@ -159,26 +159,59 @@ html,body{background:var(--bg)!important;color:var(--text)!important}.app-shell{
   injectVisualSystem();
   try { render(); } catch (error) { console.warn('[KRUG CRM] 0.7 polish render skipped', error); }
 })();
+function profileHasHistory(c){
+ return Boolean(c.miniAppClientId||c.telegramUserId||c.source==='miniapp'||c.loyaltyBalance||
+   state.bookings.some(b=>clientMatchesRecord(c,b))||state.payments.some(p=>clientMatchesRecord(c,p)));
+}
 document.addEventListener('click',event=>{
- const btn=event.target.closest('[data-profile12]');
+ const btn=event.target.closest('[data-profile12],[data-remove-profile]');
  if(!btn||!isManagerRole())return;
- const id=btn.dataset.profile12,c=state.clients.find(x=>x.id===id);
+ const remove=btn.hasAttribute('data-remove-profile');
+ const id=btn.dataset.removeProfile??btn.dataset.profile12,c=state.clients.find(x=>x.id===id);
  if(id&&!c)return;
+ if(remove&&!c)return;
+ const linked=remove&&profileHasHistory(c);
+ const targetId=id||crypto.randomUUID();
  const d=document.createElement('dialog');
  d.className='card wallet-editor';
  d.innerHTML=`<form><h2>${c?'Карточка клиента':'Новый клиент'}</h2><div class="k11"><label>Имя или псевдоним<input name="nick" required maxlength="80"></label><label>Telegram<input name="tg" placeholder="@username" maxlength="33" autocapitalize="none"></label><label style="grid-column:1/-1">Комментарий<textarea name="note" maxlength="1000"></textarea></label></div><div class="actions"><button type="button" class="btn secondary">Отмена</button><button class="btn">Сохранить</button></div></form>`;
+ if(remove){
+  d.innerHTML='<form><h2>Удалить карточку клиента?</h2><strong></strong><p></p><div class="actions"><button type="button" class="btn secondary" autofocus>Отмена</button><button type="submit" class="btn danger">Удалить</button></div></form>';
+  d.querySelector('strong').textContent=c.name;
+  d.querySelector('p').textContent=linked?'Карточка исчезнет из списка CRM. История записей, оплаты и привязка профиля сохранятся.':'Карточка без связанных операций будет удалена без возможности восстановления.';
+ }
  const f=d.querySelector('form'),e=f.elements;
- e.nick.value=c?.name||'';e.tg.value=c?.telegram||'';e.note.value=c?.comment||c?.notes||'';
+ f.querySelector('button:last-child').type='submit';
+ if(!remove){e.nick.value=c?.name||'';e.tg.value=c?.telegram||'';e.note.value=c?.comment||c?.notes||'';}
+ d.setAttribute('aria-label',f.querySelector('h2').textContent);
+ d.oncancel=ev=>{if(f.inert)ev.preventDefault()};
  d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();
  f.onsubmit=ev=>{
   ev.preventDefault();if(!isManagerRole())return;
-  const name=e.nick.value.trim(),tg=e.tg.value.trim().replace(/^@/,'');
-  if(!name||/[<>]/.test(name+e.note.value)||tg&&!/^[a-z0-9_]{1,32}$/i.test(tg))return alert('Проверьте имя, Telegram и комментарий');
-  const data={name,telegram:tg?'@'+tg:'',comment:e.note.value.trim(),updatedAt:new Date().toISOString()};
-  if(state.clients.some(x=>x.id!==id&&clientMatchesRecord(x,data)))return alert('Такой клиент уже есть');
-  if(c){if(!state.clients.includes(c))return alert('Откройте карточку заново');Object.assign(c,data);selectedClientName=c.name}
-  else state.clients.push({...data,id:crypto.randomUUID(),status:'Новый',tags:[],notes:'',phone:'',createdAt:data.updatedAt});
-  saveState();d.close();render();
+  if(c&&!state.clients.includes(c))return alert('Откройте карточку заново');
+  const updatedAt=new Date().toISOString();
+  let data;
+  if(!remove){
+   const name=e.nick.value.trim(),tg=e.tg.value.trim().replace(/^@/,'');
+   if(!name||/[<>]/.test(name+e.note.value)||tg&&!/^[a-z0-9_]{1,32}$/i.test(tg))return alert('Проверьте имя, Telegram и комментарий');
+   data={name,telegram:tg?'@'+tg:'',comment:e.note.value.trim(),updatedAt};
+   if(state.clients.some(x=>!x.crmRemovedAt&&x.id!==id&&clientMatchesRecord(x,data)))return alert('Такой клиент уже есть');
+  }
+  const mutate=()=>{
+   const current=state.clients.find(x=>x.id===targetId);
+   if(remove){
+    if(linked||profileHasHistory(current))Object.assign(current,{crmRemovedAt:updatedAt,updatedAt});
+    else state.clients=state.clients.filter(x=>x.id!==targetId);
+   }else if(current){
+    if(current.telegram!==data.telegram)current.crmTelegramEdited=true;
+    Object.assign(current,data);
+    for(const b of state.bookings)if(b.clientId===targetId)Object.assign(b,{clientName:data.name,client:data.name,telegram:data.telegram});
+    for(const p of state.payments)if(p.clientId===targetId)p.client=data.name;
+   }else state.clients.push({...data,id:targetId,status:'Новый',tags:[],notes:'',phone:'',createdAt:updatedAt});
+  };
+  const finish=()=>{selectedClientName=remove?null:targetId;d.close();render()};
+  if(window.KrugCloudState)return window.KrugCloudState.submit(f,mutate,finish);
+  mutate();saveState();finish();
  };
  document.body.append(d);d.showModal();
 });

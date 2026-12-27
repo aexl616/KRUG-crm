@@ -21,10 +21,8 @@
 .app-mgmt-section-head p { margin: 3px 0 0; color: var(--muted, #888); font-size: 13px; }
 .app-mgmt-policy { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: end; }
 .app-mgmt-policy label, .app-mgmt-field { display: grid; gap: 7px; font-size: 13px; color: var(--muted, #888); }
-.app-mgmt-policy input, .app-mgmt-field input, .app-mgmt-field textarea, .app-mgmt-field select,
-.app-mgmt-ban-form input { width: 100%; box-sizing: border-box; border: 1px solid var(--border, #363636); background: #111; color: #f4f4f4; border-radius: 12px; padding: 12px 13px; font: inherit; }
-.app-mgmt-policy input:focus, .app-mgmt-field input:focus, .app-mgmt-field textarea:focus, .app-mgmt-field select:focus,
-.app-mgmt-ban-form input:focus { outline: 2px solid rgba(255,102,51,.32); border-color: #ff6633; }
+.app-mgmt-policy input, .app-mgmt-field input, .app-mgmt-field textarea, .app-mgmt-field select { width: 100%; box-sizing: border-box; border: 1px solid var(--border, #363636); background: #111; color: #f4f4f4; border-radius: 12px; padding: 12px 13px; font: inherit; }
+.app-mgmt-policy input:focus, .app-mgmt-field input:focus, .app-mgmt-field textarea:focus, .app-mgmt-field select:focus { outline: 2px solid rgba(255,102,51,.32); border-color: #ff6633; }
 .app-mgmt-help { margin: 10px 0 0; color: var(--muted, #888); font-size: 12px; line-height: 1.5; }
 
 .app-mgmt-btn { border: 0; border-radius: 12px; padding: 11px 14px; background: #2a2a2a; color: #f3f3f3; cursor: pointer; font: inherit; font-weight: 700; transition: transform .15s ease, background .15s ease, opacity .15s ease; }
@@ -62,7 +60,6 @@
 .app-mgmt-merge-arrow { color: #ff6633; font-weight: 900; }
 .app-mgmt-merge-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 
-.app-mgmt-ban-form { display: grid; grid-template-columns: minmax(220px,1fr) minmax(220px,1fr) auto; gap: 9px; }
 .app-mgmt-empty { padding: 28px 12px; text-align: center; color: var(--muted, #888); }
 .app-mgmt-error { border: 1px solid rgba(238,76,76,.35); background: rgba(238,76,76,.08); color: #ff9a9a; border-radius: 12px; padding: 11px 13px; }
 .app-mgmt-success { border: 1px solid rgba(81,185,128,.3); background: rgba(81,185,128,.07); color: #93dfb4; border-radius: 12px; padding: 11px 13px; }
@@ -92,7 +89,7 @@
   .app-mgmt-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .app-mgmt-stat { min-height: 100px; }
   .app-mgmt-stat strong { font-size: 26px; }
-  .app-mgmt-policy, .app-mgmt-ban-form { grid-template-columns: 1fr; }
+  .app-mgmt-policy { grid-template-columns: 1fr; }
   .app-mgmt-client { grid-template-columns: 1fr; gap: 10px; }
   .app-mgmt-client-contact, .app-mgmt-balance, .app-mgmt-client-actions { grid-column: auto; padding-left: 53px; justify-content: flex-start; }
   .app-mgmt-merge { grid-template-columns: 1fr; }

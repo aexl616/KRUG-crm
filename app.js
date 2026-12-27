@@ -689,6 +689,7 @@ function findClient(value) {
 }
 
 function canViewClient(client) {
+  if (findClient(client)?.crmRemovedAt) return false;
   if (canOperateStudio()) return true;
   const resolved = findClient(client) || (typeof client === "string" ? { name: client } : client);
   return (state.bookings || []).some((booking) => canViewBooking(booking) && clientMatchesRecord(resolved, booking));
@@ -914,8 +915,9 @@ function knownClients() {
     return existing;
   };
 
-  state.clients.forEach(upsertKnownClient);
+  state.clients.filter(c=>!c.crmRemovedAt).forEach(upsertKnownClient);
   state.bookings.forEach((booking) => {
+    if (booking.clientId && findClient(booking.clientId)?.crmRemovedAt) return;
     const client = upsertKnownClient(booking);
     if (!client) return;
     if (booking.status === "завершено") {
@@ -3138,7 +3140,7 @@ function renderPayments() {
           <div class="field">
             <label>Способ оплаты</label>
             <select name="method">
-              ${["Наличные", "Перевод", "Карта", "СБП", "Другое"].map((method) => `<option ${payment.method === method ? "selected" : ""}>${method}</option>`).join("")}
+              ${[...new Set(["Наличные", "Перевод", "Карта", "СБП", "Юрлицо", "Другое",payment.method].filter(Boolean))].map((method) => `<option ${payment.method === method ? "selected" : ""}>${escapeSettingsText(method)}</option>`).join("")}
             </select>
           </div>
           <div class="field">
@@ -3151,9 +3153,10 @@ function renderPayments() {
             <select name="performer">${state.users.map((user) => `<option ${selectedPerformer === user.name ? "selected" : ""}>${user.name}</option>`).join("")}</select>
             <span class="field-note">Для онлайн-услуг и выплат исполнителю.</span>
           </div>
+          ${isManagerRole() && globalThis.Studio11 ? Studio11.assignmentFields(payment) : ""}
           <div class="field full">
             <label>Комментарий</label>
-            <textarea name="comment">${payment.comment || ""}</textarea>
+            <textarea name="comment">${escapeSettingsText(payment.comment || "")}</textarea>
           </div>
           <button class="btn" type="submit">${editingPaymentId ? "Сохранить" : "Добавить"}</button>
           ${editingPaymentId ? '<button class="btn secondary" type="button" data-action="cancelEdit">Отмена</button>' : ""}
@@ -4606,8 +4609,10 @@ function bindViewEvents() {
         return;
       }
     }
+    const paymentId=event.target.dataset?.paymentId;
     const mutate=()=>{
     const previousStatus = state.bookings.find((item) => item.id === booking.id)?.status;
+    const prior=paymentId && state.payments.find(p=>p.id===paymentId);
     if (!data.id) {
       appendStatusHistory(booking, booking.status, "создана запись");
     } else if (previousStatus && previousStatus !== booking.status && booking.status !== "завершено") {
@@ -4620,10 +4625,15 @@ function bindViewEvents() {
     }
     upsertClientFromBooking(booking);
     if (booking.status === "завершено") completeBooking(booking.id);
+    if(prior){
+      const generated=existingBooking.comment ? `Запись: ${existingBooking.comment}` : "Запись завершена";
+      const updated=state.payments.find(p=>p.id===paymentId);
+      if(updated && prior.comment!==generated)updated.comment=prior.comment;
+    }
     if (sale) { applySaleCertificate?.(); state.payments.push(sale); }
     };
     const finish=()=>{
-    selectedBookingId = booking.id;
+    if(!paymentId)selectedBookingId = booking.id;
     bookingModalOpen = false;
     editingBookingId = null;
     bookingSlotDraft = null;
@@ -5071,6 +5081,12 @@ function bindViewEvents() {
       employee: soundEngineer || performer || "",
       bookingId: data.bookingId || previousPayment?.bookingId || ""
     };
+    if(isManagerRole() && data.operator12 && globalThis.Studio11){
+      const terms=Studio11.terms({...data,pay11:data.method},previousPayment,payment.amount);
+      payment.fin11={...previousPayment?.fin11,method:data.method,rules:terms.rules,
+        guide:terms.guide,lead:terms.lead,amount:payment.amount};
+    }
+    const mutate=()=>{
     if (data.id) {
       state.payments = state.payments.map((item) => (item.id === data.id ? payment : item));
     } else {
@@ -5080,9 +5096,10 @@ function bindViewEvents() {
       state.bookings = state.bookings.map((booking) => (booking.id === payment.bookingId ? { ...booking, paymentId: payment.id, paymentCreated: true, updatedAt: new Date().toISOString() } : booking));
     }
     upsertClientFromPayment(payment);
-    editingPaymentId = null;
-    saveState();
-    render();
+    };
+    const finish=()=>{editingPaymentId=null;render()};
+    if(globalThis.KrugCloudState)return KrugCloudState.submit(event.target,mutate,finish);
+    mutate();saveState();finish();
   });
 
   document.querySelector("#bookingForm")?.addEventListener("submit", (event) => {
@@ -5198,6 +5215,15 @@ function bindViewEvents() {
 
   document.querySelectorAll("[data-edit]").forEach((button) => {
     button.addEventListener("click", () => {
+      if (!canViewPayment()) return;
+      const payment = state.payments.find(p => p.id === button.dataset.edit);
+      if (!payment) return;
+      const linked = bookingForPayment(payment) || state.bookings.find(b => b.paymentId === payment.id);
+      if (linked?.status === "завершено" && !linked.miniAppBookingId && canEditBooking(linked)) {
+        editingPaymentId = null;
+        openSessionReview(linked, payment);
+        return;
+      }
       editingPaymentId = button.dataset.edit;
       view = "payments";
       render();

@@ -88,12 +88,6 @@ module.exports = async function handler(req, res) {
       if (!UUID_RE.test(clientId)) return apiError(res, 400, 'INVALID_CLIENT_ID');
       if (!Number.isSafeInteger(amount) || amount === 0) return apiError(res, 400, 'INVALID_POINTS_AMOUNT');
       data = await rpc('krug_admin_adjust_loyalty', { p_token: token, p_client_id: clientId, p_amount: amount, p_reason: reason });
-    } else if (action === 'setBan') {
-      const telegramUserId = Number(body.telegramUserId);
-      const banned = body.banned === true;
-      const reason = String(body.reason || '').trim();
-      if (!Number.isSafeInteger(telegramUserId) || telegramUserId <= 0) return apiError(res, 400, 'INVALID_TELEGRAM_USER_ID');
-      data = await rpc('krug_admin_set_ban', { p_token: token, p_telegram_user_id: telegramUserId, p_banned: banned, p_reason: reason });
     } else if (action === 'importClients') {
       const clients = Array.isArray(body.clients) ? body.clients.slice(0, 1000).filter(client => {
         if (!client || typeof client !== 'object' || Array.isArray(client)) return false;

@@ -142,3 +142,37 @@ body [data-fin11] label.sale-field select{box-sizing:border-box;width:100%;heigh
 body [data-fin11] [data-cash11]{grid-column:1/-1;order:1}
 body [data-fin11] output{order:2}
 @media(max-width:480px){body [data-fin11].k11{grid-template-columns:minmax(0,1fr)}}
+
+/* Text actions must size to their labels, including the mobile ledger. */
+#app .client-card-tools,
+#app .payments-page .row-actions,
+body[data-section="payments"] #app .row-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px;
+}
+body[data-section="payments"] #app .row-actions .icon-btn.ux-text-action {
+  width:auto !important;
+  min-width:max-content;
+  max-width:none;
+  min-height:44px;
+  padding:8px 12px;
+  font-size:13px;
+  white-space:nowrap;
+}
+body[data-section="payments"] #app .row-actions [data-delete],
+#app .client-card-tools .danger { color:#ff9991; }
+#app .client-card-tools .btn.danger,
+dialog.wallet-editor .btn.danger {
+  color:#ffb1ab !important;
+  background:#321d1c !important;
+  border:1px solid #87463e !important;
+}
+#app .client-card-tools .btn.danger:hover,
+dialog.wallet-editor .btn.danger:hover { background:#522320 !important; }
+#app .client-card-tools .btn { min-height:44px; }
+@media(max-width:760px){
+  #app .client-card-tools .btn,
+  body[data-section="payments"] #app .row-actions .ux-text-action { flex:1 0 auto; }
+}

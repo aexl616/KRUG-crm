@@ -113,7 +113,7 @@
         source: existing?.source || (remote.legacyCrmId ? 'crm' : 'miniapp'),
         name: String(existing?.name || remote.name || 'Клиент'),
         phone: String(remote.phone || existing?.phone || ''),
-        telegram: String(remote.telegram || existing?.telegram || ''),
+        telegram: existing?.crmTelegramEdited ? existing.telegram : String(remote.telegram || existing?.telegram || ''),
         telegramUserId: remote.telegramUserId == null ? null : Number(remote.telegramUserId),
         registeredInApp: remote.registeredInApp === true,
         miniAppCategory: String(remote.category || ''),

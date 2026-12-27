@@ -174,7 +174,7 @@
         <div class="app-mgmt-card app-mgmt-lock-card">
           <p class="app-management-kicker">КРУГ · MINI APP</p>
           <h2>Управление приложением</h2>
-          <p>Здесь будут пользователи Mini App, баллы, блокировки и найденные дубли клиентских профилей. Для тестового периода раздел закрыт отдельным ключом управления.</p>
+          <p>Здесь будут пользователи Mini App, баллы и найденные дубли клиентских профилей. Для тестового периода раздел закрыт отдельным ключом управления.</p>
           ${noticeMarkup()}
           <form class="app-mgmt-lock-form" id="appMgmtUnlockForm">
             <label class="app-mgmt-field">Ключ управления
@@ -210,7 +210,6 @@
 
   function filteredClients() {
     const clients = Array.isArray(ui.data?.clients) ? ui.data.clients : [];
-    if (ui.filter === 'banned') return clients.filter(client => client.banned);
     if (ui.filter === 'all') return clients;
     return clients.filter(client => client.category === ui.filter);
   }
@@ -221,7 +220,6 @@
       appRegistered: clients.filter(client => client.category === 'app_registered').length,
       appVisited: clients.filter(client => client.category === 'app_visited').length,
       external: clients.filter(client => client.category === 'external').length,
-      banned: clients.filter(client => client.banned).length,
       merges: Array.isArray(ui.data?.mergeCandidates) ? ui.data.mergeCandidates.length : 0
     };
   }
@@ -268,7 +266,6 @@
             <small>${escapeHtml(client.phone || 'Телефон не указан')}</small>
             <div class="app-mgmt-badges">
               ${categoryBadge(client.category)}
-              ${client.banned ? '<span class="app-mgmt-badge red">BANNED</span>' : ''}
             </div>
           </div>
         </div>
@@ -282,7 +279,6 @@
         </div>
         <div class="app-mgmt-client-actions">
           <button class="app-mgmt-btn ghost" type="button" data-points-client="${escapeHtml(client.id)}">± Баллы</button>
-          ${client.telegramUserId ? `<button class="app-mgmt-btn ${client.banned ? 'ghost' : 'danger'}" type="button" data-ban-client="${escapeHtml(client.id)}">${client.banned ? 'Разблокировать' : 'Заблокировать'}</button>` : ''}
         </div>
       </article>`;
   }
@@ -306,7 +302,7 @@
     const settings = ui.data.settings || {};
     const rows = filteredClients();
     const tabs = [
-      ['all', 'Все'], ['app_registered', 'Только зарегистрировались'], ['app_visited', 'Были на студии'], ['external', 'Другой канал'], ['banned', 'Banned']
+      ['all', 'Все'], ['app_registered', 'Только зарегистрировались'], ['app_visited', 'Были на студии'], ['external', 'Другой канал']
     ];
 
     content.innerHTML = `
@@ -328,7 +324,7 @@
           <article class="app-mgmt-card app-mgmt-stat"><span>Зарегистрировались, не были</span><strong>${m.appRegistered}</strong><small>группа 1</small></article>
           <article class="app-mgmt-card app-mgmt-stat"><span>Mini App + были на студии</span><strong>${m.appVisited}</strong><small>группа 2</small></article>
           <article class="app-mgmt-card app-mgmt-stat"><span>Вручную / другой канал</span><strong>${m.external}</strong><small>группа 3</small></article>
-          <article class="app-mgmt-card app-mgmt-stat ${m.merges ? 'attention' : ''}"><span>Совпадения на проверку</span><strong>${m.merges}</strong><small>${m.banned} пользователей banned</small></article>
+          <article class="app-mgmt-card app-mgmt-stat ${m.merges ? 'attention' : ''}"><span>Совпадения на проверку</span><strong>${m.merges}</strong></article>
         </div>
 
         <section class="app-mgmt-card">
@@ -346,17 +342,6 @@
         </section>
 
         ${renderMergeCandidates()}
-
-        <section class="app-mgmt-card">
-          <div class="app-mgmt-section-head">
-            <div><h2>Ban / unban по Telegram user ID</h2><p>Можно заблокировать ID даже до того, как человек зарегистрируется в Mini App.</p></div>
-          </div>
-          <form class="app-mgmt-ban-form" id="appMgmtBanForm">
-            <input type="number" id="appMgmtBanId" min="1" step="1" placeholder="Telegram user ID" required>
-            <input type="text" id="appMgmtBanReason" maxlength="500" placeholder="Причина (необязательно)">
-            <button class="app-mgmt-btn danger" type="submit">Ban</button>
-          </form>
-        </section>
 
         <section class="app-mgmt-card">
           <div class="app-mgmt-section-head">
@@ -405,21 +390,6 @@
       }
     });
 
-    content.querySelector('#appMgmtBanForm')?.addEventListener('submit', async event => {
-      event.preventDefault();
-      const telegramUserId = Number(content.querySelector('#appMgmtBanId')?.value);
-      const reason = String(content.querySelector('#appMgmtBanReason')?.value || '').trim();
-      try {
-        await adminRequest('setBan', { telegramUserId, banned: true, reason });
-        setNotice(`Telegram ID ${telegramUserId} заблокирован.`);
-        event.target.reset();
-        await loadOverview({ syncLocal: false });
-      } catch (error) {
-        setNotice(error.message, 'error');
-        renderCurrent();
-      }
-    });
-
     content.querySelectorAll('[data-app-filter]').forEach(button => button.addEventListener('click', () => {
       ui.filter = button.dataset.appFilter;
       renderCurrent();
@@ -428,11 +398,6 @@
     content.querySelectorAll('[data-points-client]').forEach(button => button.addEventListener('click', () => {
       const client = findClient(button.dataset.pointsClient);
       if (client) openPointsModal(client);
-    }));
-
-    content.querySelectorAll('[data-ban-client]').forEach(button => button.addEventListener('click', () => {
-      const client = findClient(button.dataset.banClient);
-      if (client) openBanModal(client);
     }));
 
     content.querySelectorAll('[data-merge]').forEach(button => button.addEventListener('click', async () => {
@@ -512,31 +477,6 @@
     });
   }
 
-  function openBanModal(client) {
-    const banned = !!client.banned;
-    const form = modalShell(
-      `${banned ? 'Разблокировать' : 'Заблокировать'} · ${client.name}`,
-      banned ? `Разблокировать Telegram ID ${client.telegramUserId}?` : `После блокировки Telegram ID ${client.telegramUserId} не сможет создавать новые записи через Mini App.`,
-      banned ? '' : '<label class="app-mgmt-field">Причина<input name="reason" type="text" maxlength="500" placeholder="Причина блокировки"></label>',
-      banned ? 'Разблокировать' : 'Заблокировать',
-      !banned
-    );
-    form?.addEventListener('submit', async event => {
-      event.preventDefault();
-      const reason = banned ? '' : String(new FormData(form).get('reason') || '').trim();
-      const submit = form.querySelector('[type="submit"]');
-      submit.disabled = true;
-      try {
-        await adminRequest('setBan', { telegramUserId: Number(client.telegramUserId), banned: !banned, reason });
-        closeModal();
-        setNotice(`${client.name}: ${banned ? 'доступ восстановлен' : 'доступ к Mini App ограничен'}.`);
-        await loadOverview({ syncLocal: false });
-      } catch (error) {
-        submit.disabled = false;
-        form.insertAdjacentHTML('afterbegin', `<div class="app-mgmt-error">${escapeHtml(error.message)}</div>`);
-      }
-    });
-  }
 
   root.addEventListener('click', event => {
     const nativeNav = event.target.closest('[data-view], .mobile-tabs button:not(.app-mgmt-nav-button)');

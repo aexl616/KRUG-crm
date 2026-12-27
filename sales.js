@@ -383,7 +383,7 @@ function dialog(kind='remote',id='',session=null,draft={}){
  const old=rows().find(p=>p.id===id);if(old)kind=old.saleKind;
  if(old?.redemption||old?.saleKind==='certExtra')return alert('Сертификат уже использован. Расчёт доступен в отчётах.');
  const d=document.createElement('dialog');d.id='krugSaleDialog';d.className='card sale-dialog';d.setAttribute('aria-labelledby','sale-title');
- const clients=(state.clients||[]).filter(c=>c.id),employees=[...(state.users||[]).filter(u=>u.active!==false),{id:'out',name:'Аутсорс'}];
+ const clients=(state.clients||[]).filter(c=>c.id&&!c.crmRemovedAt),employees=[...(state.users||[]).filter(u=>u.active!==false),{id:'out',name:'Аутсорс'}];
  const services=saleServices();if(old?.saleKind==='remote'&&!services.some(s=>s.id===old.serviceId))services.push({id:old.serviceId,name:old.service,price:old.orderAmount??old.amount});
  const date=old?.orderDate||old?.date||draft.date||session?.date||todayKey();const selected=old?.serviceId||services[0]?.id||'';
  const opts=(arr,val,lab,sel)=>arr.map(x=>`<option value="${esc(val(x))}" ${val(x)===sel?'selected':''}>${esc(lab(x))}</option>`).join('');
