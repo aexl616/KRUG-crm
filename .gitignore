@@ -6,3 +6,8 @@ node_modules/
 
 .tgcloud/
 dist-tgcloud/
+
+# Agent Intelligence isolated local tools and source-derived graphs
+tools/agent-intelligence/.venv/
+tools/agent-intelligence/omniroute/package-lock.json
+graphify-out/
