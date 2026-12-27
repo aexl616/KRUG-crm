@@ -41,3 +41,16 @@ Only run Impeccable or Superdesign commands when an explicitly authorized design
 ## Project invariants
 
 Keep KRUG's dark, gray, orange visual identity. A visual patch is still governed by the existing **4-year rule**, patch-scoping rule, role restrictions, and booking/payment consistency requirements in root `AGENTS.md`. Never alter CRM UI/business logic/data/API as an installation side effect. Never modify the Mini App or Telegram bot from this repository's skill setup.
+
+
+## Agent Intelligence — Phase 1 (additional project skills)
+
+The following source trees have been added to the **same project-local** `.agents/skills/` directory, alongside the three original design skills:
+
+| Tool | Repository copy | Provenance / pinned source revision | License |
+| --- | --- | --- | --- |
+| Ponytail | `ponytail*/SKILL.md` (7 entrypoints) | `DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67`, `skills/<name>/SKILL.md` | MIT, `.agents/vendor/licenses/ponytail.LICENSE` |
+| Addy Osmani Agent Skills | 26 skill directories plus their reference/script files | `addyosmani/agent-skills@702dac3bb2282d8c88c003acb15070e21331cd08`, source `skills/` | MIT, `.agents/vendor/licenses/addy-agent-skills.LICENSE` |
+| Graphify skill | `graphify/SKILL.md` and 8 reference documents | `Graphify-Labs/graphify@64c17f0f08cccbb0ac08a538d5879ddf136c4352`, source `skills/graphify/` | Apache-2.0, `.agents/vendor/licenses/graphify.LICENSE` |
+
+**Runtime status:** Source skill files are included in Git. That does NOT install the Graphify Python package, OmniRoute npm package, Ponytail native hooks, or prove that the local Codex client discovered the skills. For isolated Windows CLI installation, an architecture map, smoke checks, and prerequisites, see `tools/agent-intelligence/README.md`. OmniRoute and Graphify CLI are deliberately kept out of the root CRM `package.json` and the production browser/runtime bundle.

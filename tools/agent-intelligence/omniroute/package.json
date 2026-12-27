@@ -1,0 +1,9 @@
+{
+  "name": "krug-agent-intelligence-omniroute",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Optional project-local development-time AI router; never imported by KRUG CRM",
+  "dependencies": {
+    "omniroute": "3.8.57"
+  }
+}
