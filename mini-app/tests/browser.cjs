@@ -7,7 +7,8 @@ const path = require('node:path');
 const output = process.argv[3] || require('node:os').tmpdir();
 const base = path.resolve(__dirname, '..');
 const server = http.createServer((req, res) => {
-  const file = path.resolve(base, '.' + (req.url === '/' ? '/index.html' : req.url.split('?')[0]));
+  // The public index now redirects to apps/miniapp. Exercise the archived demo in its original shell.
+  const file = path.resolve(base, '.' + (req.url === '/' ? '/tests/demo.html' : req.url.split('?')[0]));
   if (!file.startsWith(base + path.sep)) { res.writeHead(403).end(); return; }
   fs.readFile(file, (error, data) => {
     if (error) { res.writeHead(404).end(); return; }

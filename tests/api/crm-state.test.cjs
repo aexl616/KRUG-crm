@@ -8,9 +8,13 @@ const httpPath=path.resolve(__dirname,'../../api/_lib/http.js');
 const session='11111111-1111-4111-8111-111111111111';
 
 function response(){return {statusCode:200,body:null,headers:{},setHeader(name,value){this.headers[name]=value;},status(code){this.statusCode=code;return this;},json(body){this.body=body;return this;}};}
-function load({rpcResult={version:3,data:{clients:[],bookings:[],studioBlocks:[]},permissions:{read:['clients','bookings','studioBlocks'],write:['clients','bookings','studioBlocks']}},rpcError=null}={}){
+function load({snapshot,rpcResult={version:3,data:{clients:[],bookings:[],studioBlocks:[]},permissions:{read:['clients','bookings','studioBlocks'],write:['clients','bookings','studioBlocks']}},rpcError=null}={}){
   const calls=[];for(const p of [handlerPath,supabasePath,httpPath])delete require.cache[p];
-  require.cache[supabasePath]={id:supabasePath,filename:supabasePath,loaded:true,exports:{supabaseServer:async(route,options)=>{calls.push({route,body:options?.body?JSON.parse(options.body):null});if(rpcError)throw rpcError;return rpcResult;}}};
+  require.cache[supabasePath]={id:supabasePath,filename:supabasePath,loaded:true,exports:{supabaseServer:async(route,options)=>{
+    calls.push({route,body:options?.body?JSON.parse(options.body):null});
+    if(rpcError)throw rpcError;
+    return route.endsWith('_get_session')&&snapshot?snapshot:rpcResult;
+  }}};
   require.cache[httpPath]={id:httpPath,filename:httpPath,loaded:true,exports:{readJsonBody:req=>req.body,apiError:(res,status,error,message)=>res.status(status).json({ok:false,error,message})}};
   return {handler:require(handlerPath),calls};
 }
@@ -23,10 +27,24 @@ test('get reads shared CRM state through employee session RPC',async()=>{
 
 test('put sends an optimistic update through the role-scoped session RPC',async()=>{
   const state={clients:[],bookings:[],studioBlocks:[]};
-  const {handler,calls}=load({rpcResult:{version:4,data:state,permissions:{read:Object.keys(state),write:Object.keys(state)}}});const res=response();
+  const snapshot={version:3,user:{role:'owner'},data:{...state,payments:[],expenses:[],payouts:[]},permissions:{read:Object.keys(state),write:Object.keys(state)}};
+  const {handler,calls}=load({snapshot,rpcResult:{...snapshot,version:4}});const res=response();
   await handler(req({action:'put',expectedVersion:3,state,updatedBy:'Сотрудник'}),res);
-  assert.equal(res.statusCode,200);assert.equal(calls[0].route,'rpc/krug_crm_state_put_session');
-  assert.deepEqual(calls[0].body,{p_session:session,p_expected_version:3,p_data:state,p_updated_by:'Сотрудник'});
+  assert.equal(res.statusCode,200);assert.equal(calls[0].route,'rpc/krug_crm_state_get_session');assert.equal(calls[1].route,'rpc/krug_crm_state_put_session');
+  assert.deepEqual(calls[1].body,{p_session:session,p_expected_version:3,p_data:state,p_updated_by:'Сотрудник'});
+});
+
+test('stale version and a second payment for a redeemed session never reach the writer',async()=>{
+  const visit={id:'b',status:'завершено',amount:900,serviceId:'record',redeemId:'c',paymentId:'c'};
+  const gift={id:'c',amount:900,saleKind:'certificate',saleStatus:'done',redeemedBookingId:'b',redemption:{lines:[{serviceId:'record',amount:900}]}};
+  const data={bookings:[visit],payments:[gift],expenses:[],payouts:[]};
+  const {handler,calls}=load({snapshot:{version:3,user:{role:'owner'},data}});
+  const state={...data,payments:[gift,{id:'dup',amount:900,bookingId:'b'}]};
+  for(const [expectedVersion,status] of [[2,409],[3,422]]){
+    const res=response();await handler(req({action:'put',expectedVersion,state}),res);
+    assert.equal(res.statusCode,status);
+  }
+  assert.deepEqual(calls.map(c=>c.route),Array(2).fill('rpc/krug_crm_state_get_session'));
 });
 
 test('put rejects malformed version before database access',async()=>{

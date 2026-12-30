@@ -15,7 +15,7 @@ const content=require('../telegram-content'),dir=path.resolve(__dirname,'..');
    page.on('pageerror',e=>errors.push(e.message));
    await page.route('https://crm.test/**',async route=>{
     const url=new URL(route.request().url());
-    if(url.pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html><head><meta charset="utf-8"></head><body style="background:#101012;color:#eee;font-family:Arial"><div id="app"><nav class="nav"></nav></div></body></html>'});
+    if(url.pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html><head><meta charset="utf-8"></head><body style="background:#101012;color:#eee;font-family:Arial"><div id="app"><nav class="krug-nav"></nav></div></body></html>'});
     if(url.pathname!=='/api/telegram/admin')return route.fulfill({status:404});
     assert.equal(route.request().headers().authorization,'Bearer browser-session');
     const b=route.request().postDataJSON();calls.push(b);let result;

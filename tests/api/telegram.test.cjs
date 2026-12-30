@@ -37,16 +37,16 @@ test('webhook authenticates independently of cron and CRM; signed updates bind p
   }
   assert.equal(calls.length,0);
   const res=response();await handler({...req(body,{'x-telegram-bot-api-secret-token':'webhook-fixture'}),query:{mode:'webhook'}},res);
-  assert.equal(res.statusCode,200);assert.equal(calls[0].p,'rpc/krug_telegram_update');assert.equal(calls[0].b.p_user_id,99);assert.equal(calls[0].b.p_command,'/start');
+  assert.equal(res.statusCode,200);assert.equal(calls[0].p,'rpc/krug_telegram_update_routed');assert.equal(calls[0].b.p_user_id,99);assert.equal(calls[0].b.p_command,'/start');
   const button=response();await handler({...req({...body,update_id:2,message:{...body.message,text:'Старт'}},{'x-telegram-bot-api-secret-token':'webhook-fixture'}),query:{mode:'webhook'}},button);
-  assert.equal(button.statusCode,200);assert.deepEqual(calls.filter(c=>c.p==='rpc/krug_telegram_update').map(c=>c.b.p_command),['/start','/start']);
+  assert.equal(button.statusCode,200);assert.deepEqual(calls.filter(c=>c.p==='rpc/krug_telegram_update_routed').map(c=>c.b.p_command),['/start','/start']);
   const links=botCalls.find(call=>call.body.reply_markup?.inline_keyboard?.flat().some(item=>item.text==='Помощь'));
-  assert.equal(links.body.reply_markup.inline_keyboard[0][0].url,'https://telegra.ph/Voprosy-i-Otvety-09-15');assert.equal(links.body.reply_markup.inline_keyboard[0][1].url,'https://t.me/ae_xl');
+  assert.equal(links,undefined); // Wallet mode uses the manager button instead.
   const hide=response();await handler({...req({...body,update_id:3,message:{...body.message,text:'Скрыть меню'}},{'x-telegram-bot-api-secret-token':'webhook-fixture'}),query:{mode:'webhook'}},hide);
-  assert.equal(hide.statusCode,200);assert.deepEqual(calls.filter(c=>c.p==='rpc/krug_telegram_update').map(c=>c.b.p_command),['/start','/start','/hide_menu']);
+  assert.equal(hide.statusCode,200);assert.deepEqual(calls.filter(c=>c.p==='rpc/krug_telegram_update_routed').map(c=>c.b.p_command),['/start','/start','/hide_menu']);
   assert.ok(botCalls.some(call=>call.body.reply_markup?.remove_keyboard===true));
   const mismatch=response();await handler({...req({...body,message:{...body.message,from:{id:100}}},{'x-telegram-bot-api-secret-token':'webhook-fixture'}),query:{mode:'webhook'}},mismatch);assert.equal(mismatch.statusCode,400);
-  const group=response();await handler({...req({...body,message:{...body.message,chat:{id:-9,type:'group'}}},{'x-telegram-bot-api-secret-token':'webhook-fixture'}),query:{mode:'webhook'}},group);assert.equal(group.statusCode,200);assert.equal(calls.filter(c=>c.p==='rpc/krug_telegram_update').length,3);
+  const group=response();await handler({...req({...body,message:{...body.message,chat:{id:-9,type:'group'}}},{'x-telegram-bot-api-secret-token':'webhook-fixture'}),query:{mode:'webhook'}},group);assert.equal(group.statusCode,200);assert.equal(calls.filter(c=>c.p==='rpc/krug_telegram_update_routed').length,3);
  }finally{global.fetch=original;}
 });
 test('empty cron secret and legacy Mini App key cannot process queue',async()=>{
@@ -83,11 +83,11 @@ test('worker sends rendered Mini App buttons, rechecks eligibility, and records 
  try{
   global.fetch=async(url,o)=>{sends.push(JSON.parse(o.body));return {ok:true,json:async()=>({ok:true,result:{message_id:7}})};};
   const {calls}=load('_lib/telegram.js',async(p)=>{
-   if(p.startsWith('telegram_templates'))return [{kind:'welcome',title:'<b>КРУГ</b>',body:'Привет, {client_name}',button_text:'Открыть',button_target:'miniapp'}];
+   if(p==='rpc/krug_wallet')return {balance:250};if(p.startsWith('telegram_templates'))return [{kind:'welcome',title:'<b>КРУГ</b>',body:'Привет, {client_name}',button_text:'Открыть',button_target:'miniapp'}];
    if(p.endsWith('krug_telegram_claim_one')){if(claimed)return null;claimed=true;return {id:session,lease_token:session,telegram_user_id:99,kind:'welcome',context:{client_name:'Анна'}};}
    return true;
   });
-  const result=await require(lib).processDueNotifications();assert.equal(result.sent,1);assert.equal(sends.length,1);assert.equal(sends[0].text,'<b>КРУГ</b>\n\nПривет, Анна');assert.equal(sends[0].parse_mode,'HTML');assert.ok(sends[0].reply_markup.inline_keyboard[0][0].web_app.url.startsWith('https://'));
+  const result=await require(lib).processDueNotifications();assert.equal(result.sent,1);assert.equal(sends.length,1);assert.equal(sends[0].text,'КРУГ · Твои бонусы: 250\n\nБлижайших записей нет.');assert.equal(sends[0].reply_markup.inline_keyboard[1][0].url,require('../../apps/miniapp/mode').manager);assert.ok(sends[0].reply_markup.inline_keyboard[0][0].web_app.url.startsWith('https://'));
   assert.ok(calls.find(c=>c.p.endsWith('delivery_check')));assert.equal(calls.find(c=>c.p.endsWith('finish')).b.p_message_id,7);
  }finally{global.fetch=original;}
 });

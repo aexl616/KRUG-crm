@@ -3,7 +3,7 @@ declare src text;
 begin
  select pg_get_functiondef('public.krug_crm_state_get_session(uuid)'::regprocedure) into src;
  if position('walletChanges' in src)=0 then
- src:=replace(src,'v_write := v_read; v_data := v_row.data;', 'v_write := v_read; v_read := v_read || ''["walletChanges"]''::jsonb; v_data := v_row.data || jsonb_build_object(''walletChanges'',coalesce(v_row.data->''walletChanges'',''[]''::jsonb));');
+ src:=regexp_replace(src,'v_write := v_read;[[:space:]]+v_data := v_row[.]data;', 'v_write := v_read; v_read := v_read || ''["walletChanges"]''::jsonb; v_data := v_row.data || jsonb_build_object(''walletChanges'',coalesce(v_row.data->''walletChanges'',''[]''::jsonb));');
  if position('walletChanges' in src)=0 then raise exception 'Unexpected reader';end if;
  execute src;
  end if;

@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 const root=path.join(__dirname,'..');
-const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const html=fs.readFileSync(path.join(root,'booking.html'),'utf8');
 const css=fs.readFileSync(path.join(root,'motion.css'),'utf8');
 const js=fs.readFileSync(path.join(root,'motion.js'),'utf8');
 

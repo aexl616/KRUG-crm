@@ -25,8 +25,8 @@ test('login sends credentials only to the server-side login RPC',async()=>{
   const {handler,calls}=load();const res=response();
   await handler(req({action:'login',login:'admin',password:'secret'}),res);
   assert.equal(res.statusCode,200);assert.equal(res.body.ok,true);
-  assert.equal(calls.length,1);assert.equal(calls[0].route,'rpc/krug_crm_login');
-  assert.deepEqual(calls[0].body,{p_login:'admin',p_password:'secret'});
+  assert.equal(calls.length,1);assert.equal(calls[0].route,'rpc/krug_crm_browser');
+  assert.equal(calls[0].body.p_action,'login');assert.deepEqual(calls[0].body.p_args,{login:'admin',password:'secret'});
 });
 
 test('invalid login is returned as 401 without leaking details',async()=>{
@@ -119,7 +119,7 @@ test('staff schedule conflicts are reported without overwriting another edit',as
 test('logout invalidates the server session',async()=>{
   const {handler,calls}=load({rpcResult:true});const res=response();
   await handler(req({action:'logout'},session),res);
-  assert.equal(res.statusCode,200);assert.equal(calls[0].route,'rpc/krug_crm_logout');
+  assert.equal(res.statusCode,200);assert.equal(calls[0].route,'rpc/krug_crm_browser');assert.equal(calls[0].body.p_action,'logout');assert.equal(calls[0].body.p_args.token,session);
 });
 
 test('malformed session is rejected before RPC',async()=>{

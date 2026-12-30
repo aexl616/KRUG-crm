@@ -93,7 +93,7 @@ function boot(raw) {
     document:{querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}},window:{isSecureContext:true,addEventListener(){},matchMedia:()=>({matches:false})},
     localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},confirm:()=>true,alert(){}});
   const run=code=>vm.runInContext(code,context);
-  for(const f of ['hourly-core.js','settings-core.js'])run(fs.readFileSync(path.join(root,f),'utf8'));
+  for(const f of ['hourly-core.js','settings-core.js','client-picker.js','mixing.js'])run(fs.readFileSync(path.join(root,f),'utf8'));
   run(fs.readFileSync(path.join(root,'data-store.js'),'utf8'));
   run(fs.readFileSync(path.join(root,'app.js'),'utf8').replace(/render\(\);\s*$/,''));run('render=()=>{};');
   for(const file of ['finance-core.js','finance.js','notifications.js'])run(fs.readFileSync(path.join(root,file),'utf8'));

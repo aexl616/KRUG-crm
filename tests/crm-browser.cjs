@@ -1,0 +1,82 @@
+// Isolated browser storage. Never contact the live server.
+const {chromium}=require(process.argv[2]||'playwright');
+const assert=require('node:assert/strict');
+const url=require('node:url').pathToFileURL(require('node:path').resolve(__dirname,'../index.html')).href;
+async function check(browser,width,certificate){
+ const page=await browser.newPage({viewport:{width,height:width===390?844:900}});
+ const errors=[];
+ page.setDefaultTimeout(5000);
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('dialog',async d=>{
+  if(!d.message().includes('уже привязан'))errors.push(d.message());
+  await d.dismiss();
+ });
+ await page.route(/^https?:/,r=>r.abort());
+ await page.goto(url);
+ if(await page.locator('#loginForm').count())await page.locator('#loginForm button[type=submit]').click();
+ await page.evaluate(()=>{state.sessionUserId='u1';view='dashboard';render()});
+ const form=page.locator('#bookingModalForm');
+ const submit=()=>form.locator('[type=submit]').click();
+ const snapshot=()=>page.evaluate(()=>({
+  bookings:state.bookings.map(b=>b.status),payments:state.payments.map(p=>p.amount),
+  valid:Krug11.validateLedger(state),clients:state.clients.length
+ }));
+ if(certificate){
+  const amount=width===390?900:1500;
+  await page.evaluate(amount=>{
+   const client={id:'qa',name:'Тестовый клиент',telegram:'@test',phone:'',tags:[],status:'Новый'};
+   state.clients.push(client);
+   state.payments.push({id:'gift',saleKind:'certificate',amount,client:client.name,clientId:client.id,
+    service:'Сертификат',saleStatus:'active',certificateCode:'QA2026',date:todayKey(),method:'Перевод',
+    fin11:{base:amount,method:'Перевод',rules:state.settings.rules11||Krug11.defaults}});
+   render();
+  },amount);
+  await page.click('[data-activate-cert]');await submit();
+  await page.evaluate(()=>{updateBookingStatus(state.bookings[0].id,'отменено');saveState();render()});
+  await page.click('[data-activate-cert]');await submit();
+  await page.evaluate(()=>updateBookingStatus(state.bookings[0].id,'подтверждено'));
+  await page.click('[data-close-cert]');
+  await page.click('#krugSaleDialog form [type=submit]');
+  assert.deepEqual(await page.evaluate(()=>{
+   const visit=state.bookings.at(-1);
+   updateBookingStatus(visit.id,'отменено');
+   return [canDeleteBooking(visit),deleteBookingSafely(visit.id),state.payments[0].redemption.points,KrugFinance.stats(state).unpaidRevenue];
+  }),[false,false,Math.max(0,amount-1200),0]);
+  assert.deepEqual(await snapshot(),{bookings:['отменено','завершено'],payments:amount===900?[900,300]:[1500],valid:'',clients:1});
+ }else{
+  for(let i=0;i<2;i++){
+   if(i===0)await page.locator('[data-action=openBookingModal]:visible').last().click();
+   else{
+    await page.evaluate(()=>{view='calendar';calendarMode='day';render()});
+    const back=page.getByText('← К расписанию',{exact:true});
+    if(await back.isVisible())await back.click();
+    await page.locator('[data-calendar-slot$="|16:00"]').first().click();
+   }
+   await form.locator('[name=client]').fill('Проверка '+i);
+   await form.locator('[name=telegram]').fill('@testcrm'+i);
+   await submit();
+  }
+  await page.evaluate(()=>{
+   const a=state.bookings[0];
+   updateBookingStatus(a.id,'в процессе');completeBooking(a.id);completeBooking(a.id);
+   a.amount=1750;completeBooking(a.id);saveState();
+  });
+  assert.deepEqual(await snapshot(),{bookings:['завершено','подтверждено'],payments:[1750],valid:'',clients:2});
+ }
+ assert.deepEqual(await page.evaluate(()=>{
+  const manual={id:'manual',date:todayKey(),client:'Клиент <А>',comment:'<b>комментарий</b>',amount:1};
+  return [state.payments.some(canDeletePaymentSeparately),canDeletePaymentSeparately(manual),
+   renderPaymentRow(manual).includes('&lt;b&gt;комментарий&lt;/b&gt;')];
+ }),[false,true,true]);
+ const before=await snapshot();
+ await page.reload();
+ assert.deepEqual(await snapshot(),before);
+ assert.deepEqual(errors,[]);
+ await page.close();
+ console.log('PASS',width,certificate?'certificate':'bookings','and reload');
+}
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.CI?{}:{channel:'msedge'})});
+ try{for(const width of [390,1440])for(const gift of [false,true])await check(browser,width,gift)}
+ finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});

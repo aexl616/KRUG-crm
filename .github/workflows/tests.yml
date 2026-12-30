@@ -52,7 +52,12 @@ jobs:
       - name: Run API unit tests
         run: node --test tests/api/*.test.cjs
       - name: Run CRM regression tests
-        run: node --test tests/*.test.cjs
+        run: |
+          node --test tests/*.test.cjs
+          for file in tests/*.cjs; do
+            case "$file" in *.test.cjs|*browser.cjs) continue ;; esac
+            node "$file"
+          done
       - name: Install isolated SQL test engine
         run: npm install --prefix "$RUNNER_TEMP/krug-sql" --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.3.14
       - name: Execute migration and staff scheduling tests
@@ -63,6 +68,7 @@ jobs:
           node "$RUNNER_TEMP/krug-browser/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Check CRM schedule and Mini App booking in browser
         run: |
+          node tests/crm-browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"
           node tests/staff-schedule-browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"
           node tests/telegram-browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"
           node apps/miniapp/tests/browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"

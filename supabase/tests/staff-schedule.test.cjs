@@ -10,7 +10,7 @@ test('staff scheduling SQL: migrations, schedules, qualification, room, assignme
   // pgcrypto is unavailable in WASM. Only legacy demo password seeding uses these
   // fixture helpers; authentication/cryptography is deliberately not tested here.
   await db.exec(`create role anon;create role authenticated;create role service_role;
-    create schema extensions;
+    create schema extensions;create schema cron;create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;
     create function extensions.gen_salt(text,integer) returns text language sql as $$select 'fixture'::text$$;
     create function extensions.crypt(text,text) returns text language sql as $$select 'fixture-password'::text$$;
     create function extensions.digest(text,text) returns bytea language sql as $$select decode(md5($1),'hex')$$;`);
@@ -19,6 +19,7 @@ test('staff scheduling SQL: migrations, schedules, qualification, room, assignme
     let sql=fs.readFileSync(path.join(directory,file),'utf8').replace('create extension if not exists pgcrypto;','');
     try{await db.exec(sql);}catch(e){throw Error(file+': '+e.message,{cause:e});}
   }
+  await db.exec(fs.readFileSync(path.resolve(__dirname,'../../tests/clock.sql'),'utf8'));
   const date=await value("select ((now() at time zone 'Europe/Moscow')::date+2)::text");
   const weekday=await value('select extract(isodow from $1::date)::int',[date]);
   const when=(time,d=date)=>`${d}T${time}:00+03:00`;

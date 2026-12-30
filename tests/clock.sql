@@ -12,8 +12,10 @@ begin
  update public.crm_shared_state set data=jsonb_set(data,'{bookings}',b);
  perform private.studio_tick();
  select data->'bookings',version into x,v from public.crm_shared_state;
- if x->0->>'autoReason' is distinct from 'expired' or x->1->>'autoReason' is distinct from 'no_show'
- or x-0-0<>b-0-0 then raise exception 'incorrect transition'; end if;
+ -- 202612230006_session_start starts due visits instead of cancelling them.
+ if x is null or exists(select from jsonb_array_elements(x) e
+   where e->>'status' is distinct from case when e->>'id'='6' then 'заявка' else 'в процессе' end)
+ or x->3<>b->3 or x->5<>b->5 then raise exception 'incorrect transition'; end if;
  perform private.studio_tick();
  if (select version from public.crm_shared_state)<>v then raise exception 'duplicate'; end if;
 end $$;
@@ -26,8 +28,8 @@ begin
  select cid,id,'Clock test',now()-interval '4 hours',now()-interval '3 hours',1000,'confirmed',10 from public.services limit 1 returning id into strict bid;
  insert into public.loyalty_reservations(client_id,booking_id,points) values(cid,bid,10);
  perform private.studio_tick();
- if not exists(select from public.bookings where id=bid and status='cancelled' and auto_reason='no_show' and bonus_reserved=0)
- or not exists(select from public.loyalty_reservations where booking_id=bid and status='refunded') then raise exception 'Remote transition failed'; end if;
+ if not exists(select from public.bookings where id=bid and status='in_progress' and auto_reason is null and bonus_reserved=10)
+ or not exists(select from public.loyalty_reservations where booking_id=bid and status='reserved') then raise exception 'Remote transition failed'; end if;
 end $$;
 select 'remote-ok' result;
 

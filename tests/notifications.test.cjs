@@ -13,7 +13,7 @@ function boot(saved) {
     localStorage: { getItem: key => storage.get(key) || null, setItem: (key, val) => storage.set(key, val) }, confirm: () => true, prompt: message => message.includes('УДАЛИТЬ') ? 'УДАЛИТЬ' : 'ОТМЕНА', alert() {} });
   vm.runInContext(fs.readFileSync(path.join(root, 'hourly-core.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'settings-core.js'), 'utf8'), context);
-  vm.runInContext(fs.readFileSync(path.join(root, 'data-store.js'), 'utf8'), context);
+  for(const file of ['data-store.js','client-picker.js','mixing.js'])vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'app.js'), 'utf8').replace(/render\(\);\s*$/, ''), context);
   vm.runInContext('render = () => {};', context);
   vm.runInContext(fs.readFileSync(path.join(root, 'notifications.js'), 'utf8'), context);
@@ -33,7 +33,13 @@ test('reassignment revokes old historical access and target', () => { t.run("sta
 test('completion creates one linked payment, no duplicate on update', () => { t.run("state.sessionUserId='u1';completeBooking('b1');saveState();state.bookings[0].amount=2400;completeBooking('b1');saveState();");assert.equal(t.run('state.payments.length'),1);assert.equal(t.run('state.payments[0].amount'),2400); });
 test('engineer cannot see payment events', () => {t.run("state.sessionUserId='u2';"); assert.equal(t.run("notificationsForCurrentUser().filter(n=>n.entityType==='payment').length"),0);});
 test('individual read state and mark all persist per user', () => {t.run('markAllNotificationsRead();');assert.equal(t.run('unreadNotificationsCount()'),0);t.run("state.sessionUserId='u1';");assert.ok(t.run('unreadNotificationsCount()')>0);});
-test('deleting completed booking preserves payment', () => {t.run("deleteBookingSafely('b1');saveState();");assert.equal(t.run('state.payments.length'),1);});
+test('payment reversal requires explicit deletion confirmation', () => {
+  t.run("var originalPrompt=prompt;prompt=()=>null;");
+  assert.equal(t.run("deleteBookingSafely('b1')"),false);
+  assert.equal(t.run('state.payments.length'),1);
+  assert.equal(t.run("prompt=originalPrompt;deleteBookingSafely('b1')"),true);
+  t.run('saveState()');assert.equal(t.run('state.payments.length'),0);
+});
 test('Mini App bookings cannot be deleted from the CRM mirror', () => {t.run("state.bookings.push({id:'remote',source:'miniapp',miniAppBookingId:'remote-id',employeeId:'u2'});");assert.equal(t.run("canDeleteBooking(state.bookings.find(b=>b.id==='remote'))"),false);});
 test('catalog employee and block events', () => {t.run("state.serviceItems[0].price+=100;state.users.push({id:'u3',role:'staff',name:'Тестовый',active:true});state.studioBlocks.push({id:'bl',date:'2099-09-12',time:'12:00',duration:'1 час',title:'Уборка'});saveState();"); for(const type of ['service_updated','employee_created','studio_block_created'])assert.ok(t.run(`state.notifications.some(n=>n.type==='${type}')`));});
 test('staff gets general blocks but no administrative events', () => {t.run("state.sessionUserId='u3';");assert.equal(t.run('notificationsForCurrentUser().length'),1);});

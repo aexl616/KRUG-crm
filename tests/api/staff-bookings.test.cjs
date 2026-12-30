@@ -3,6 +3,11 @@ const base=path.resolve(__dirname,'../../api');
 const id='11111111-1111-4111-8111-111111111111';
 const body={requestId:id,serviceId:'recording',date:'2030-01-02',startTime:'10:00',durationHours:1,client:{name:'Анна',phone:'+79991234567',telegramUserId:123}};
 const res=()=>({statusCode:200,setHeader(){},status(n){this.statusCode=n;return this},json(data){this.body=data;return this}});
+const mode=require('../../apps/miniapp/mode');
+test('wallet mode blocks public booking before database access',async()=>{
+ const {handler,calls}=setup(),r=res();await handler({method:'POST',body},r);
+ assert.equal(r.statusCode,403);assert.equal(r.body.error,'WALLET_ONLY');assert.equal(calls.length,0);
+});
 function setup(error=null){
  const calls=[];
  const mock=(file,exports)=>{const p=path.join(base,file);require.cache[p]={id:p,filename:p,loaded:true,exports};};
@@ -12,6 +17,9 @@ function setup(error=null){
  mock('_lib/http.js',{applyPublicCors:()=>false,readJsonBody:r=>r.body,apiError:(r,n,error,message)=>r.status(n).json({ok:false,error,message})});
  const p=path.join(base,'bookings.js');delete require.cache[p];return {handler:require(p),calls};
 }
+require('node:test').describe('booking mode',()=>{
+ require('node:test').before(()=>{mode.wallet=false});
+ require('node:test').after(()=>{mode.wallet=true});
 test('booking sends optional staff preference to atomic v4 RPC and binds Telegram identity',async()=>{
  for(const staffId of [null,'u2']){
   const {handler,calls}=setup(),r=res();await handler({method:'POST',body:{...body,staffId}},r);
@@ -27,4 +35,5 @@ test('staff race and required-selection errors remain actionable',async()=>{
 test('malformed staff ID is rejected before database access',async()=>{
  const {handler,calls}=setup(),r=res();await handler({method:'POST',body:{...body,staffId:'x'.repeat(121)}},r);
  assert.equal(r.statusCode,400);assert.equal(calls.length,0);
+});
 });

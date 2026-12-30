@@ -6,7 +6,7 @@ test('0.12.0 SQL: lifecycle, consent, campaigns, leases, RBAC and idempotency',a
  const q=async(sql,args=[])=>(await db.query(sql,args)).rows;
  const v=async(sql,args=[])=>Object.values((await q(sql,args))[0])[0];
  try{
-  await db.exec(`create role anon;create role authenticated;create role service_role;create schema extensions;
+  await db.exec(`create role anon;create role authenticated;create role service_role;create schema extensions;create schema cron;create function cron.schedule(text,text,text) returns bigint language sql as $$select 1::bigint$$;
    create function extensions.gen_salt(text,integer) returns text language sql as $$select 'fixture'::text$$;
    create function extensions.crypt(text,text) returns text language sql as $$select 'fixture-password'::text$$;
    create function extensions.digest(text,text) returns bytea language sql as $$select decode(md5($1),'hex')$$;`);
@@ -57,18 +57,20 @@ test('0.12.0 SQL: lifecycle, consent, campaigns, leases, RBAC and idempotency',a
   assert.equal(await count("booking_id=$1 and kind='created'",[bid]),1);
   await q("update bookings set status='confirmed' where id=$1",[bid]);
   assert.equal(await count("booking_id=$1 and kind='confirmed'",[bid]),1);
-  assert.equal(await count("booking_id=$1 and kind like 'reminder_%' and status='pending'",[bid]),3);
+  assert.equal(await count("booking_id=$1 and kind like 'reminder_%' and status='pending'",[bid]),2);
   const eligible=kind=>v('select private.krug_tg_eligible(n) from telegram_notifications n where booking_id=$1 and kind=$2 and status=\'pending\' limit 1',[bid,kind]);
-  assert.equal(await eligible('reminder_24h'),true);assert.equal(await eligible('reminder_30m'),false);
-  await prefs(101,{reminder_30m_enabled:true});assert.equal(await eligible('reminder_30m'),true);
+  assert.equal(await eligible('reminder_24h'),false); // Still three days away.
+  assert.equal(await eligible('reminder_2h'),false);
+  await prefs(101,{reminder_30m_enabled:true});assert.equal(await count("booking_id=$1 and kind='reminder_30m'",[bid]),0);
   await prefs(101,{reminders_enabled:false});assert.equal(await eligible('reminder_24h'),false);assert.equal(await eligible('confirmed'),true);
   await prefs(101,{reminders_enabled:true});
   await q("update bookings set comment='новый комментарий' where id=$1",[bid]);
   assert.equal(await count("booking_id=$1 and kind='changed'",[bid]),0);
-  await q("update bookings set starts_at=starts_at+interval '1 hour',ends_at=ends_at+interval '1 hour' where id=$1",[bid]);
+  await q("update bookings set starts_at=now()+interval '24 hours',ends_at=now()+interval '26 hours' where id=$1",[bid]);
+  assert.equal(await v("select private.krug_tg_eligible(n) from telegram_notifications n where booking_id=$1 and kind='reminder_24h' limit 1",[bid]),true);
   assert.equal(await count("booking_id=$1 and kind='changed'",[bid]),1);
-  assert.equal(await count("booking_id=$1 and kind like 'reminder_%' and status='pending'",[bid]),3);
-  assert.equal(await count("booking_id=$1 and kind like 'reminder_%' and status='skipped'",[bid]),3);
+  assert.equal(await count("booking_id=$1 and kind='reminder_2h' and status='pending'",[bid]),1);
+  assert.equal(await count("booking_id=$1 and kind like 'reminder_%' and status='skipped'",[bid]),2);
   await q("update bookings set status='cancelled' where id=$1",[bid]);
   assert.equal(await count("booking_id=$1 and kind='cancelled_studio'",[bid]),1);
   assert.equal(await count("booking_id=$1 and kind like 'reminder_%' and status='pending'",[bid]),0);

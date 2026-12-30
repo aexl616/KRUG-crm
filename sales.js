@@ -142,7 +142,7 @@ const payRow=renderPaymentRow;renderPaymentRow=function(p,index,visible){
   if(linked?.bookingId===p.tipBookingId&&visible?.includes(linked)&&paidTip(p.tipBookingId)?.id===p.id)return '';
   return html.replace('ручной доход','Чаевые за запись').replace(/data-edit="[^"]*"/g,'data-open-booking="'+esc(p.tipBookingId)+'"').replace(/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g,'');
  }
- return p.saleKind?html.replace(/data-edit="[^"]*"/g,'data-krug-sale-edit="'+esc(p.id)+'"').replace(p.saleKind==='remote'?/<button[^>]*data-delete="[^"]+"[^>]*>[\s\S]*?<\/button>/g:/$^/g,''):html;};
+ return p.saleKind?html.replace(/data-edit="[^"]*"/g,'data-krug-sale-edit="'+esc(p.id)+'"'):html;};
 function saleTag(b){
  if(!allowed()||!b)return '';
  const items=sessionSales(b.id);

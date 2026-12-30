@@ -646,14 +646,17 @@ function canViewBooking(booking) {
 }
 
 function canEditBooking(booking) {
+  if (booking?.redeemId && booking.status === "завершено") return false;
   return canOperateStudio() || (isEngineer() && canViewBooking(booking));
 }
 
 function canDeleteBooking(booking) {
+  if (booking?.redeemId && booking.status === "завершено") return false;
   return canOperateStudio() && canViewBooking(booking) && booking?.source !== "miniapp";
 }
 
 function canChangeBookingStatus(booking) {
+  if (booking?.redeemId && booking.status === "завершено") return false;
   return canOperateStudio() || (canViewBooking(booking) && isRestrictedRole());
 }
 
@@ -3168,7 +3171,7 @@ function renderPayments() {
 
 function paymentTeamSummary(payment) {
   const label = paymentTeamLabel(payment);
-  return label ? label.replaceAll(" · ", "<br>") : '<span class="muted">не указан</span>';
+  return label ? escapeSettingsText(label).replaceAll(" · ", "<br>") : '<span class="muted">не указан</span>';
 }
 
 function paymentTeamLabel(payment) {
@@ -3179,20 +3182,27 @@ function paymentTeamLabel(payment) {
   return parts.join(" · ");
 }
 
+function canDeletePaymentSeparately(payment) {
+  if (!isAdmin() || !payment?.id || payment.bookingId || payment.tipBookingId ||
+      payment.redemption || payment.redeemedBookingId || ['certExtra','remote'].includes(payment.saleKind)) return false;
+  return !state.bookings.some(b => b.paymentId === payment.id ||
+    (b.redeemId === payment.id && b.status !== "отменено"));
+}
+
 function renderPaymentRow(item) {
   const booking = bookingForPayment(item);
   return `
     <tr>
       <td>${formatDate(item.date)}</td>
-      <td><strong>${item.client}</strong><br><span class="muted">${item.comment || ""}</span>${booking ? `<br><button class="link-button inline-link" data-open-booking="${booking.id}">Запись ${formatDate(booking.date)} ${booking.time}</button>` : '<br><span class="muted">ручной доход</span>'}</td>
-      <td><span class="pill">${item.service}</span></td>
+      <td><strong>${escapeSettingsText(item.client)}</strong><br><span class="muted">${escapeSettingsText(item.comment)}</span>${booking ? `<br><button class="link-button inline-link" data-open-booking="${escapeSettingsText(booking.id)}">Запись ${formatDate(booking.date)} ${escapeSettingsText(booking.time)}</button>` : '<br><span class="muted">ручной доход</span>'}</td>
+      <td><span class="pill">${escapeSettingsText(item.service)}</span></td>
       <td><strong>${money(Number(item.amount))}</strong></td>
-      <td>${item.method}</td>
+      <td>${escapeSettingsText(item.method)}</td>
       <td>${paymentTeamSummary(item)}</td>
       <td>
         <div class="row-actions">
-          <button class="icon-btn" title="Редактировать" data-edit="${item.id}">✎</button>
-          ${isAdmin() ? `<button class="icon-btn" title="Удалить" data-delete="${item.id}">×</button>` : ""}
+          <button class="icon-btn" title="Редактировать" data-edit="${escapeSettingsText(item.id)}">✎</button>
+          ${canDeletePaymentSeparately(item) ? `<button class="icon-btn" title="Удалить" data-delete="${escapeSettingsText(item.id)}">×</button>` : ""}
         </div>
       </td>
     </tr>
@@ -3754,7 +3764,7 @@ function renderBudgetRow({ payment, split }) {
       <td>
         <div class="row-actions">
           <button class="icon-btn" title="Редактировать" data-edit="${payment.id}">✎</button>
-          ${isAdmin() ? `<button class="icon-btn danger-icon" title="Удалить" data-delete="${payment.id}">×</button>` : ""}
+          ${canDeletePaymentSeparately(payment) ? `<button class="icon-btn danger-icon" title="Удалить" data-delete="${escapeSettingsText(payment.id)}">×</button>` : ""}
         </div>
       </td>
     </tr>
@@ -4168,6 +4178,10 @@ function appendStatusHistory(booking, status, note = "") {
 function updateBookingStatus(bookingId, status) {
   const booking = state.bookings.find((item) => item.id === bookingId);
   if (!booking || !bookingStatuses.includes(status)) return;
+  if (booking.redeemId && booking.status === "завершено") return;
+  if (booking.redeemId && status !== "отменено" && state.bookings.some(b =>
+    b.id !== bookingId && b.redeemId === booking.redeemId && b.status !== "отменено"
+  )) return alert("Сертификат уже привязан к другой записи.");
   if (status === "завершено") {
     completeBooking(bookingId);
     return;
@@ -4183,7 +4197,7 @@ function updateBookingStatus(bookingId, status) {
 
 function deleteBookingSafely(bookingId) {
   const booking = state.bookings.find((item) => item.id === bookingId);
-  if (!booking) return false;
+  if (!booking || !canDeleteBooking(booking)) return false;
   const linkedPayments = state.payments.filter((payment) =>
     payment.bookingId === bookingId || (booking.paymentId && payment.id === booking.paymentId)
   );
@@ -5313,6 +5327,8 @@ function bindViewEvents() {
 
   document.querySelectorAll("[data-delete]").forEach((button) => {
     button.addEventListener("click", () => {
+      const payment=state.payments.find(p=>p.id===button.dataset.delete);
+      if (!canDeletePaymentSeparately(payment)) return alert("Эту оплату нельзя удалить отдельно.");
       if (!confirmDestructive("Удалить оплату?")) return;
       state.payments = state.payments.filter((item) => item.id !== button.dataset.delete);
       saveState();

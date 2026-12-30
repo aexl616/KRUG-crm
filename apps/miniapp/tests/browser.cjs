@@ -25,6 +25,22 @@ const server=http.createServer((req,res)=>{const file=path.resolve(base,'.'+(req
     else throw Error('Unexpected API '+url.pathname);
     await r.fulfill({status,contentType:'application/json',body:JSON.stringify(result)});
    });
+   const home='http://127.0.0.1:'+server.address().port+'/';
+   const wallet=await context.newPage();
+   wallet.on('pageerror',e=>errors.push(e.message));
+   await wallet.route('**/*',r=>{
+    const url=new URL(r.request().url());
+    if(url.origin===new URL(home).origin)return r.continue();
+    if(url.pathname==='/api/bookings/sync')return r.fulfill({json:{ok:true,wallet:{balance:250,enabled:true}}});
+    if(url.pathname==='/api/services')return r.fulfill({json:{ok:true,services:[]}});
+    return r.fulfill({contentType:'text/javascript',body:''});
+   });
+   await wallet.goto(home);
+   await wallet.waitForFunction(()=>document.querySelector('#points')?.textContent.includes('250'),null,{timeout:5000});
+   assert.ok(await wallet.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await wallet.close();
+   console.log('PASS wallet balance at '+width+'px');
+   await page.route('**/mode.js',r=>r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(base,'mode.js'),'utf8').replace('wallet:true','wallet:false')}));
    await page.goto('http://127.0.0.1:'+server.address().port+'/');
    await page.locator('[data-service-quick="recording"]').waitFor();
    assert.match(await page.locator('.service-copy b').innerText(),/2\s345/);
