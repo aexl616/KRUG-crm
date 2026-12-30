@@ -109,8 +109,8 @@ document.addEventListener('click',e=>{
 
 function overview(editable=false){
  const l=ledger(),due=l.taxes-l.paid;
- return `<section class="card section"><h2>Остатки на сегодня</h2><div class="k11">${Object.entries(l.balances).map(([k,v])=>editable?`<div class="wallet-item">${financeMetric(F.wallets[k],v/100)}<button class="link-button" data-wallet-edit="${k}" aria-label="Изменить остаток · ${F.wallets[k]}">Изменить</button></div>`:financeMetric(F.wallets[k],v/100)).join('')}${financeMetric('Резерв исполнителей и операционки',l.reserve/100)}${financeMetric('Сертификаты и бонусы',l.cert/100)}${financeMetric('НПД к уплате',due/100,'Начислено '+M(l.taxes)+' · в резерве '+M(Math.max(0,l.held-l.paid))+' · оплачено '+M(l.paid))}</div>
- ${outList(l)}<div class="actions"><button class="btn" data-tax11 ${due<=0?'disabled':''}>Оплатить налог</button><button class="btn secondary" data-wage11>Выдать зарплату</button></div></section>`;
+ return `<section class="card section"><h2>Остатки на сегодня</h2><div class="actions"><button class="btn" data-tax11 ${due<=0?'disabled':''}>Оплатить налог</button><button class="btn secondary" data-wage11>Выдать зарплату</button></div><div class="k11 balance-grid">${Object.entries(l.balances).map(([k,v])=>editable?`<div class="wallet-item">${financeMetric(F.wallets[k],v/100)}<button class="link-button" data-wallet-edit="${k}" aria-label="Изменить остаток · ${F.wallets[k]}">Изменить</button></div>`:financeMetric(F.wallets[k],v/100)).join('')}${financeMetric('Резерв исполнителей и операционки',l.reserve/100)}${financeMetric('Сертификаты и бонусы',l.cert/100)}${financeMetric('НПД к уплате',due/100,'Начислено '+M(l.taxes)+' · в резерве '+M(Math.max(0,l.held-l.paid))+' · оплачено '+M(l.paid))}</div>
+ ${outList(l)}</section>`;
 }
 let sheetStatus='Синхронизация не проверена',syncing=false,retry=false;
 async function sync(){

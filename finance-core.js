@@ -3,7 +3,7 @@
   const Settings=typeof module!=='undefined'&&module.exports?require('./settings-core.js'):root.KrugSettings;
   const earning=(data,b)=>Settings.calculateEmployeeEarning(b,(data.users||[]).find(u=>u.id===employeeId(data,b))||{},data.settings?.payouts||Settings.payoutDefaults);
   const categories = ['Аренда','Коммунальные','Интернет/связь','Оборудование','Ремонт','Расходники','Реклама','Подписки/софт','Подрядчики','Транспорт','Налоги','Прочее'];
-  const periods = {today:'Сегодня',week:'Неделя',month:'Месяц',lastMonth:'Прошлый месяц',all:'Всё время'};
+  const periods = {today:'Сегодня',week:'Неделя',month:'Расчётный месяц · 11–10',lastMonth:'Прошлый месяц',all:'Всё время'};
   const cents = n => Number.isFinite(Number(n)) ? Math.round(Number(n) * 100) : 0;
   const amount = n => cents(n) / 100;
   const sum = (rows, pick = x => x.amount) => rows.reduce((total,row) => total + cents(pick(row)),0) / 100;
@@ -60,8 +60,8 @@
     if (period === 'all') return {start:'0001-01-01',end:today,label:periods.all};
     if (period === 'today') return {start:today,end:today,label:periods.today};
     if (period === 'week') { const d = new Date(y,m,now.getDate(),12); d.setDate(d.getDate()-(d.getDay()+6)%7); const start=key(d); d.setDate(d.getDate()+6); return {start,end:key(d),label:periods.week}; }
-    const previous = period === 'lastMonth', first=m-(now.getDate()<10?1:0)-(previous?1:0);
-    return {start:key(new Date(y,first,10)),end:key(new Date(y,first+1,9)),label:previous?periods.lastMonth:periods.month};
+    const previous = period === 'lastMonth', first=m-(now.getDate()<11?1:0)-(previous?1:0);
+    return {start:key(new Date(y,first,11)),end:key(new Date(y,first+1,10)),label:previous?periods.lastMonth:periods.month};
   }
   function migrate(data, now = new Date()) {
     return {...data, expenses:(Array.isArray(data.expenses)?data.expenses:[]).map(e => ({...e,id:e.id || crypto.randomUUID(),date:e.date || key(now),category:categories.includes(e.category)?e.category:'Прочее',title:e.title || 'Расход',amount:amount(e.amount),employeeId:e.employeeId || '',comment:e.comment || '',recurring:e.recurring === true || e.recurring === 'monthly',createdAt:e.createdAt || now.toISOString(),updatedAt:e.updatedAt || e.createdAt || now.toISOString()})),financePlan:{...data.financePlan,monthlyRevenueTarget:Math.max(0,amount(data.financePlan?.monthlyRevenueTarget)),monthlyExpenseLimit:Math.max(0,amount(data.financePlan?.monthlyExpenseLimit))}};
@@ -106,7 +106,8 @@
     const actualPayments=payments.filter(p=>inside(p.date));
     const actualExpenses=expenses.filter(e=>inside(e.date));
     const actualPayouts=payouts.filter(p=>paid(p) && inside(payoutDate(p)));
-    const linked = b => payments.filter(p=>p.bookingId === b.id || (!p.bookingId && p.id === b.paymentId));
+    const linked = b => payments.filter(p=>p.bookingId === b.id || (!p.bookingId && p.id === b.paymentId)||p.redeemedBookingId===b.id)
+      .map(p=>p.saleKind==='certificate'&&p.redeemedBookingId===b.id?{...p,amount:Math.min(b.amount,p.amount)}:p);
     const received = b => sum(linked(b).filter(p=>until(p.date)));
     const unpaid = b => Math.max(0,amount(amount(b.amount)-received(b)));
     const employees=employeeRows(data,end,end===today);
@@ -164,7 +165,7 @@
   // The same date fields and paid-status rules as the cash KPIs.
   function monthFlow(data,range,asOf) {
     const start=new Date(range.start+'T12:00:00');
-    if(range.start.slice(-2)!=='10'||range.end!==periodRange('month',start).end||asOf<range.start)return null;
+    if(range.start.slice(-2)!=='11'||range.end!==periodRange('month',start).end||asOf<range.start)return null;
     const length=(from,to)=>1+Math.round((Date.parse(to)-Date.parse(from))/86400000);
     const prev=periodRange('lastMonth',start);
     const build=(period,limit)=>{

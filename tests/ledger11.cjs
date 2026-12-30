@@ -3,6 +3,30 @@ const noop=()=>{},state={payments:[{id:'p',saleKind:'remote',saleStatus:'active'
 const ctx={state,window:{},document:{addEventListener:noop},Krug11:require('../krug11'),escapeSettingsText:String,bookingDurationMinutes:()=>60,renderBudget:noop,renderPayouts:noop,renderReports:noop,renderPayoutSettings:noop,renderDistributionSettings:noop};
 vm.runInNewContext(fs.readFileSync('studio11.js','utf8'),ctx);
 const ledger=ctx.window.Studio11.ledger;
+{
+ const gift={id:'gift',amount:900,saleKind:'certificate',saleStatus:'active',method:'Перевод'};
+ const visit={id:'visit',redeemId:'gift',serviceId:'record',status:'подтверждено',amount:1200};
+ const sample={payments:[gift],bookings:[visit],expenses:[],payouts:[]};
+ const check=()=>ctx.Krug11.validateLedger(sample);
+ assert.equal(check(),'');
+ sample.bookings.push({...visit,id:'duplicate'});
+ assert.ok(check());
+ sample.bookings.pop();
+ Object.assign(visit,{status:'завершено',paymentId:'gift'});
+ Object.assign(gift,{saleStatus:'done',redeemedBookingId:'visit',redemption:{lines:[{serviceId:'record',amount:1200}]}});
+ assert.ok(check());
+ const extra={id:'extra-gift',saleKind:'certExtra',amount:300,redeemedBookingId:'visit',method:'Перевод'};
+ sample.payments.push(extra);
+ assert.equal(check(),'');
+ sample.payments.push({...extra});
+ assert.ok(check());
+ sample.payments.pop();
+ extra.amount=301;
+ assert.ok(check());
+ extra.amount=300;
+ sample.payments.push({id:'duplicate',bookingId:'visit',amount:1200});
+ assert.ok(check());
+}
 assert.equal(ledger().reserve,316800);
 state.payments[0].saleStatus='done';
 assert.equal(ledger().reserve,0);

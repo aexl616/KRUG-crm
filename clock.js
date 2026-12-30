@@ -43,6 +43,7 @@ function markAbsent(b){
  updateBookingStatus(b.id,'отменено');b.autoReason='no_show';saveState();render();
 }
 function openSessionReview(b,payment=null){
+ if(b.redeemId)return window.closeCertificateBooking(b.redeemId);
  if(payment){
   if(!canViewPayment()||!canEditBooking(b)||b.status!=='завершено'||paymentForBooking(b.id)?.id!==payment.id)return;
  }else if(!canChangeBookingStatus(b)||!['running','due'].includes(sessionPhase(b)))return;

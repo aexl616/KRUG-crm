@@ -871,7 +871,7 @@ function statusTitle(status) {
 function periodKey(date, mode) {
   const d = new Date(`${date}T00:00:00`);
   if (mode === "day") return date;
-  if (mode === "month" && d.getDate()<10) d.setMonth(d.getMonth()-1);
+  if (mode === "month" && d.getDate()<11) d.setMonth(d.getMonth()-1);
   if (mode === "month") return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   const start = new Date(d);
   const day = start.getDay() || 7;
@@ -1401,7 +1401,7 @@ function payoutMatchesFilters(payout) {
   const today = todayKey();
   if (payoutPeriodFilter === "today") return date === today;
   if (payoutPeriodFilter === "week") return date >= weekStart(today) && date <= addDays(weekStart(today), 6);
-  if (payoutPeriodFilter === "month") return date.slice(0, 7) === today.slice(0, 7);
+  if (payoutPeriodFilter === "month") return periodKey(date,"month") === periodKey(today,"month");
   return true;
 }
 
@@ -3078,7 +3078,7 @@ function renderPayments() {
     <div class="payments-page">
       <section class="card section">
         <div class="toolbar">
-          <input id="searchPayments" placeholder="Поиск по клиенту, услуге, исполнителю или звукорежу" value="${clientFilter}" />
+          <input id="searchPayments" placeholder="Клиент, услуга или сотрудник" value="${clientFilter}" />
         </div>
         ${
           payments.length
@@ -3795,7 +3795,7 @@ function renderSettings() {
   const tabs = [
     ["services", "Каталог услуг"],
     ["employees", "Сотрудники"],
-    ...(isOwner() ? [["payouts", "Правила выплат"], ["budget", "Правила распределения"]] : []),
+    ...(isOwner() ? [["payouts", "Финансовая модель"]] : []),
     ["general", "Общие настройки"],
     ["profile", "Профиль"],
     ["access", "Текущий пользователь"]
@@ -4132,6 +4132,7 @@ function completeBooking(bookingId) {
   const booking = state.bookings.find((item) => item.id === bookingId);
   if (!booking) return;
 
+  if (booking.redeemId) return window.closeCertificateBooking?.(booking.redeemId);
   if (booking.status !== "завершено") {
     appendStatusHistory(booking, "завершено", "завершена");
   }
@@ -4595,7 +4596,8 @@ function bindViewEvents() {
     try { booking = bookingFromForm(data); } catch (error) { alert(error.message); return; }
     const existingBooking = state.bookings.find((item) => item.id === data.id);
     if (existingBooking ? !canEditBooking(existingBooking) : !canCreateBooking()) return;
-    const studioConflicts = studioConflictsForBooking(booking, booking.id);
+    const studioConflicts = studioConflictsForBooking(booking, booking.id).filter(c=>!booking.redeemId || c.item?.certificateId!==booking.redeemId);
+    if(booking.redeemId && studioConflicts.length)return alert('Выберите свободное время для записи по сертификату.');
     if (studioConflicts.some(c=>c.item?.certificateId)) return alert("Это время занято по сертификату.");
     if (studioConflicts.length && !confirm("В это время студия уже занята. Сохранить запись с конфликтом?")) return;
     const applySaleCertificate=event.target.applyCertificate;
@@ -4622,6 +4624,11 @@ function bindViewEvents() {
       state.bookings = state.bookings.map((item) => (item.id === data.id ? booking : item));
     } else {
       state.bookings.push(booking);
+    }
+    if(booking.redeemId){
+      state.studioBlocks=state.studioBlocks.filter(b=>b.certificateId!==booking.redeemId);
+      const certificate=state.payments.find(p=>p.id===booking.redeemId);
+      if(certificate)delete certificate.certificateVisit;
     }
     upsertClientFromBooking(booking);
     if (booking.status === "завершено") completeBooking(booking.id);

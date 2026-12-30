@@ -129,6 +129,19 @@ function validateLedger(state){
  for(const [k,v] of Object.entries(l.balances))if(v<0)return 'В копилке «'+wallets[k]+'» не хватит '+(-v/100).toFixed(2)+' ₽. Проверьте выплаты и резервы.';
  const ids=new Set();
  for(const p of state.payments){
+  if(p.saleKind==='certificate'&&p.redeemedBookingId){
+   const b=state.bookings.find(x=>x.id===p.redeemedBookingId);
+   const lines=p.redemption?.lines;
+   const extras=state.payments.filter(x=>x.id==='extra-'+p.id||x.saleKind==='certExtra'&&x.redeemedBookingId===p.redeemedBookingId);
+   const extra=extras[0];
+   if(!b||b.status!=='завершено'||b.redeemId!==p.id||b.paymentId!==p.id||
+      p.saleStatus!=='done'||!Array.isArray(lines)||lines.length!==1||
+      lines[0].serviceId!==b.serviceId||cents(lines[0].amount)!==cents(b.amount)||
+      cents(extra?.amount||0)!==Math.max(0,cents(b.amount)-cents(p.amount))||
+      extras.length>1||(extra&&(extra.id!=='extra-'+p.id||extra.saleKind!=='certExtra'||extra.redeemedBookingId!==b.id))||
+      ids.has('base'+b.id))return 'Проверьте связь сертификата с записью и сумму доплаты.';
+   ids.add('base'+b.id);
+  }
   if(p.bookingId||p.tipBookingId){
    if(p.salePaid===false||p.saleStatus==='cancelled')return 'Отмените оплату через запись.';
    const b=state.bookings.find(b=>b.id===(p.bookingId||p.tipBookingId));
@@ -137,6 +150,13 @@ function validateLedger(state){
    ids.add(key);
   }
   if(p.saleKind==='certExtra'&&!state.payments.some(c=>c.redemption&&p.id==='extra-'+c.id))return 'Доплата привязана к сертификату.';
+ }
+ const activated=new Set();
+ for(const b of state.bookings){
+  if(!b.redeemId||b.status==='отменено')continue;
+  const c=state.payments.find(p=>p.id===b.redeemId&&p.saleKind==='certificate');
+  if(!c||activated.has(c.id)||(b.status==='завершено'?c.redeemedBookingId!==b.id:c.saleStatus!=='active'))return 'Сертификат недоступен или уже привязан к записи.';
+  activated.add(c.id);
  }
  if(state.bookings.some(b=>b.status==='завершено'&&!ids.has('base'+b.id)))return 'Нельзя отдельно удалить оплату завершённой сессии.';
  if(state.bookings.some(b=>b.status==='завершено'&&b.bookingTip?.amount>0&&!ids.has('tip'+b.id)))return 'Удалите чаевые через запись.';

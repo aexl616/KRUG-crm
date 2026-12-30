@@ -33,6 +33,10 @@ function track(kind){
  const open=list.filter(p=>!['done','cancelled'].includes(p.saleStatus)),done=list.filter(p=>p.saleStatus==='done'),cancelled=list.filter(p=>p.saleStatus==='cancelled');
  const draw=p=>{
  const row=`<button type="button" class="sale-row" data-krug-sale-edit="${esc(p.id)}"><span><strong>${esc(p.service)} · ${esc(p.client||(kind==='certificate'?'Заполнить позже':'Без клиента'))}</strong><small>${kind==='remote'?'Сдать '+esc(formatDate(p.deadline))+(p.employee?' · '+esc(p.employee):''):'№ '+esc(p.certificateCode||'—')+(p.certificateVisit?' · '+esc(formatDate(p.certificateVisit.date))+' '+esc(p.certificateVisit.time):'')}</small></span><span><strong>${money(p.orderAmount??p.amount)}</strong>${p.saleStatus==='cancelled'?'<small class="muted">Исключено из кассы · '+money(p.orderAmount??p.amount)+'</small>':''}<small class="${kind==='remote'&&!['done','cancelled'].includes(p.saleStatus)&&p.deadline<todayKey()?'sale-overdue':''}">${p.saleStatus==='cancelled'?'Отменён':p.saleStatus==='done'?(kind==='remote'?'Сдано':'Использован'):(kind==='remote'?(p.deadline<todayKey()?'Просрочено':'В работе'):'Активен')}</small></span></button>`;
+ if(kind==='certificate'&&p.saleStatus==='active'&&canCreateBooking()){
+  const b=certificateBooking(p.id);
+  return `<div class="cert-actions">${row}${b?`<button class="btn secondary" data-open-booking="${esc(b.id)}">Запись · ${formatDate(b.date)} ${b.time}</button><button class="btn" data-close-cert="${esc(p.id)}">Закрыть вручную</button>`:`<button class="btn" data-activate-cert="${esc(p.id)}">Активировать</button>`}</div>`;
+ }
  if(kind!=='remote'||p.saleStatus!=='active')return row;
  return `<div class="remote-open">${row}<button type="button" class="remote-deliver" data-deliver-remote="${esc(p.id)}" aria-label="Сдать заказ · ${esc(p.service)} · ${esc(p.client)}">Сдать</button></div>`;
  };
@@ -40,7 +44,46 @@ function track(kind){
 }
 const sidebarBase=renderSidebar;renderSidebar=function(){const html=sidebarBase();return allowed()?html.replace(/(<button[^>]*class="btn krug-create"[^>]*>[\s\S]*?<\/button>)/,'$1'+salesButton):html;};
 const mobileTabsBase=renderMobileTabs;renderMobileTabs=function(){const html=mobileTabsBase();return allowed()?html.replace(/(<dialog[^>]*krug-more-menu[^>]*>[\s\S]*?<nav>)/,'$1'+salesButton):html;};
-const dash=renderDashboard;renderDashboard=function(){let html=dash().replace(/<div class="crm-page-actions">[\s\S]*?<\/div>(?=<\/header>)/,'');if(!allowed())return html;return html.replace('</header>',`</header><div class="sale-trackers">${track('remote')}${track('certificate')}</div>`);};
+const dash=renderDashboard;renderDashboard=function(){const html=dash();if(!allowed())return html;return html+`<div class="sale-trackers">${track('remote')}${track('certificate')}</div>`;};
+function certificateBooking(id){
+ return state.bookings.find(b=>b.redeemId===id&&b.status!=='отменено');
+}
+function closeCertificate(id){
+ const b=certificateBooking(id);
+ if(!b||!allowed()||!canEditBooking(b)||b.status==='завершено')return;
+ dialog('certificate',id);
+ const f=document.querySelector('#krugSaleDialog form');
+ if(!f)return;
+ const e=f.elements;
+ const client=state.clients.find(c=>c.id===b.clientId);
+ if(client){
+  e.clientId.value=client.id;e.certName.value=client.name;e.certTelegram.value=client.telegram||'';
+  e.clientId.dispatchEvent(new Event('change'));
+ }
+ e.saleStatus.value='done';e.saleStatus.dispatchEvent(new Event('change'));
+ e.lineService.value=b.serviceId;e.lineHours.value=bookingDurationMinutes(b)/60;
+ e.linePrice.value=b.amount;
+ e.linePerformer.value=Krug11.partner(b.employeeId,b.employee)||'';
+ e.linePrice.dispatchEvent(new Event('input',{bubbles:true}));
+ f.querySelector('#sale-title').textContent='Закрыть запись по сертификату';
+}
+window.closeCertificateBooking=closeCertificate;
+document.addEventListener('click',event=>{
+ const btn=event.target.closest('[data-activate-cert],[data-close-cert]');
+ if(!btn||!allowed()||!canCreateBooking())return;
+ if(btn.dataset.closeCert)return closeCertificate(btn.dataset.closeCert);
+ const p=rows().find(x=>x.id===btn.dataset.activateCert&&x.saleKind==='certificate'&&x.saleStatus==='active');
+ if(!p||certificateBooking(p.id))return;
+ const client=state.clients.find(c=>c.id===p.clientId),v=p.certificateVisit;
+ editingBookingId=null;selectedBookingId=null;
+ bookingSlotDraft={redeemId:p.id,clientId:client?.id||'',client:client?.name||p.client||'',telegram:client?.telegram||'',phone:client?.phone||'',date:v?.date||todayKey(),time:v?.time||'12:00',duration:v?.hours?v.hours+' ч':undefined,status:'подтверждено',comment:'Сертификат № '+p.certificateCode};
+ bookingModalOpen=true;render();
+ const duration=document.querySelector('#bookingDurationInput');
+ if(duration&&v?.hours){
+  const choice=Array.from(duration.options||[]).find(o=>bookingDurationMinutes({duration:o.value})===v.hours*60);
+  if(choice){duration.value=choice.value;duration.dispatchEvent(new Event('change',{bubbles:true}));}
+ }
+},true);
 // Status is derived from completed studio sessions; never from future bookings, tips or online orders.
 function withAutoClientStatuses(fn){
  const prior=state.clients;
@@ -265,6 +308,14 @@ const saleSave=saveState;saveState=function(...args){syncBookingTipPayments();re
 const buildBooking=bookingFromForm;bookingFromForm=function(data){const s=serviceById(data.serviceId)||serviceByName(data.service),old=state.bookings.find(b=>b.id===data.id);if(remote(s)&&old?.serviceId!==s.id)throw Error('Дистанционные услуги оформляются через «Продажа», не через расписание.');
  const minimum=old&&data.outcome&&data.outcome!=='absent'?KrugHourly.minimumHourlySettlement(s,data.actualMinutes,old,bookingDurationMinutes(old)/60):null;
  const result=buildBooking(minimum?{...data,duration:minimum.duration}:data);
+ const certId=old?.redeemId||(!data.id&&typeof bookingSlotDraft!=='undefined'&&bookingSlotDraft?.redeemId);
+ if(certId){
+  const cert=rows().find(p=>p.id===certId&&p.saleKind==='certificate'&&p.saleStatus==='active');
+  const linked=certificateBooking(certId);
+  if(!cert||linked&&linked.id!==result.id)throw Error('Сертификат уже использован или привязан к другой записи.');
+  if(result.status==='завершено')throw Error('Закройте запись через сертификат на странице «Обзор».');
+  result.redeemId=certId;
+ }
  if(minimum){Object.assign(result,minimum);}
  else if(old&&data.outcome&&data.actualMinutes&&data.actualPrice){
  result.duration=Number(data.actualMinutes)+' мин';result.amount=round(data.actualPrice);result.pricingSource='actual';result.pricingType='manual';result.appliedTierHours=null;delete result.actualDurationMinutes;delete result.billableMinutes;
@@ -490,6 +541,15 @@ function dialog(kind='remote',id='',session=null,draft={}){
  }
  let applyCertificate;
  if(kind==='certificate'){
+  const linked=old&&certificateBooking(old.id);
+  if(linked){
+   if(!canEditBooking(linked)||linked.status==='завершено')return alert('Запись уже закрыта или недоступна.');
+   if(payment.saleStatus!=='done')return alert('Измените дату и время в связанной записи.');
+   if(payment.amount!==old.amount||payment.date!==old.date||payment.method!==old.method)return alert('При закрытии нельзя менять исходную оплату.');
+   if(linked.clientId&&linked.clientId!==payment.clientId)return alert('Выберите клиента из связанной записи.');
+   const lines=f.querySelectorAll('[name=linePrice]');
+   if(lines.length!==1||Number(lines[0].value)!==Number(linked.amount)||el.lineService.value!==linked.serviceId)return alert('Услуга и сумма должны совпадать с записью.');
+  }
   try{const apply=prepareCertificate(data,payment,old),extra=redeem(payment);applyCertificate=()=>{apply();if(extra)state.payments.push(extra)};}catch(error){alert(error.message);return;}
  }
  if(session){
@@ -506,9 +566,19 @@ function dialog(kind='remote',id='',session=null,draft={}){
  const mutate=()=>{
  applyCertificate?.();
  if(newProfile&&!state.clients.some(c=>c.id===newProfile.id))state.clients.push(newProfile);
+ if(kind==='certificate'&&old){
+  const b=certificateBooking(old.id);
+  if(b&&payment.saleStatus==='done'){
+   appendStatusHistory(b,'завершено','Закрыта по сертификату');
+   b.status='завершено';b.paymentCreated=true;b.paymentId=payment.id;b.updatedAt=now;
+   payment.redeemedBookingId=b.id;
+   const extra=state.payments.find(x=>x.id==='extra-'+payment.id);
+   if(extra)extra.redeemedBookingId=b.id;
+  }
+ }
  if(old)state.payments=rows().map(p=>p.id===old.id?payment:p);else state.payments.push(payment);};
  window.KrugCloudState.submit(f,mutate,()=>{d.close();if(!session)render()});};
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-krug-sale],[data-krug-sale-edit]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(b.closest('.krug-more-menu')?.open)b.closest('.krug-more-menu').close();if(b.hasAttribute('data-krug-sale-edit'))dialog('remote',b.dataset.krugSaleEdit);else dialog(b.dataset.krugSale==='certificate'?'certificate':'remote');},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-krug-sale],[data-krug-sale-edit]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(b.closest('.krug-more-menu')?.open)b.closest('.krug-more-menu').close();if(b.dataset.krugSaleEdit&&rows().some(p=>p.id===b.dataset.krugSaleEdit&&p.saleStatus==='active')&&certificateBooking(b.dataset.krugSaleEdit))return closeCertificate(b.dataset.krugSaleEdit);if(b.hasAttribute('data-krug-sale-edit'))dialog('remote',b.dataset.krugSaleEdit);else dialog(b.dataset.krugSale==='certificate'?'certificate':'remote');},true);
 try{render();}catch(e){console.warn('Sales render',e);}
 })();
