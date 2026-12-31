@@ -116,7 +116,14 @@
     for(const e of users)notificationSettings[e.id]=notificationSettings[e.id]?{...notificationSettings[e.id],offsets:{30:true,15:true,5:true,...notificationSettings[e.id].offsets}}:{offsets:{...general.reminderOffsets}};
     return {...data,settings,users,bookings,notificationSettings};
   }
-  function zonedParts(date,timezone){return Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));}
+  let lastZone,zoneFormatter;
+  function zonedParts(date,timezone){
+    if(!zoneFormatter || lastZone!==timezone){
+      zoneFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+      lastZone=timezone;
+    }
+    return Object.fromEntries(zoneFormatter.formatToParts(date).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
+  }
   function zonedDate(date,timezone){const p=zonedParts(date,timezone);return `${p.year}-${p.month}-${p.day}`;}
   function eventTimestamp(date,time,timezone){const target=Date.parse(`${date}T${time||'00:00'}:00Z`);if(!Number.isFinite(target))return NaN;let guess=target;for(let i=0;i<3;i++){const p=zonedParts(new Date(guess),timezone),wall=Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`);guess+=target-wall;}return guess;}
   const api={studioRule,studioAllocation,generalDefaults,payoutDefaults,modes,migrate,validateGeneral,validatePayouts,employeeParams,validateEmployee,earningRule,calculateEmployeeEarning,validatePayout,validateDistribution,distributionSnapshot,zonedParts,zonedDate,eventTimestamp};

@@ -142,6 +142,29 @@
     });
   }
   const originalRender=render;
-  render=()=>{const changed=lastView!==view;lastView=view;originalRender();enhance();if(changed)window.scrollTo({top:0,behavior:'instant'});if(view==='payments'&&editingPaymentId){const form=document.getElementById('paymentForm');form?.scrollIntoView({block:'start'});form?.querySelector('input:not([type="hidden"])')?.focus({preventScroll:true});}};
+  let paymentReturn;
+  document.addEventListener('click', event => {
+    if (view === 'payments' && event.target.closest('.payments-page [data-open-booking]')) {
+      paymentReturn = { y: window.scrollY, user: state.sessionUserId, query: paymentQuery, page: paymentPage };
+    }
+  }, true);
+  render=()=>{
+    const changed=lastView!==view;
+    lastView=view;
+    originalRender();
+    enhance();
+    if(changed){
+      const back = view==='payments' && paymentReturn;
+      const restore = back && back.user===state.sessionUserId && back.query===paymentQuery && back.page===paymentPage;
+      window.scrollTo({top:restore ? back.y : 0,behavior:'instant'});
+      // The session reminder is inserted above the list by the outer render wrapper.
+      if(restore) requestAnimationFrame(()=>{
+        if(view==='payments' && paymentPage===back.page && paymentQuery===back.query)
+          window.scrollTo({top:back.y,behavior:'instant'});
+      });
+      if(view==='payments'||!state.sessionUserId)paymentReturn=null;
+    }
+    if(view==='payments'&&editingPaymentId){const form=document.getElementById('paymentForm');form?.scrollIntoView({block:'start'});form?.querySelector('input:not([type="hidden"])')?.focus({preventScroll:true});}
+  };
   render();
 })();

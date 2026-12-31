@@ -56,17 +56,23 @@ function studioTabs(){
   },true);
   setInterval(markNow,30000);
   const base=render;
-  let previous='',offset=0;
+  let previous='',offset=0,left=0,step=false,reset=false;
+  document.addEventListener('click',event=>{
+    step=!!event.target.closest('[data-action="prevCalendarPeriod"],[data-action="nextCalendarPeriod"]');
+    reset=!!event.target.closest('[data-action="todayCalendar"]');
+  },true);
   render=function studioRender(){
     const old=$('.calendar-grid');
-    if(old)offset=old.scrollTop;
+    if(old?.clientHeight){offset=old.scrollTop;left=old.scrollLeft}
     base();
     if(!currentUser())return;
     const grid=$('.calendar-grid');
     if(grid){
       const key=calendarMode+calendarDate;
       const start=Math.max(0,Number(calendarStartHour())||0);
-      grid.scrollTop=key===previous?offset:Math.max(0,start*CALENDAR_HOUR_HEIGHT-12);
+      const keep=!reset && (step || key===previous);
+      grid.scrollTop=keep?offset:Math.max(0,start*CALENDAR_HOUR_HEIGHT-12);
+      step=reset=false;
       previous=key;
       markNow();
       if(matchMedia('(max-width:940px)').matches){
@@ -75,7 +81,8 @@ function studioTabs(){
           if(btn){btn.setAttribute('aria-label',btn.textContent);btn.textContent=label}
         }
         const today=grid.querySelector('.calendar-day-head.today');
-        if(today)grid.scrollLeft=Math.max(0,today.offsetLeft-grid.offsetLeft-55);
+        if(keep)grid.scrollLeft=left;
+        else if(today)grid.scrollLeft=Math.max(0,today.offsetLeft-grid.offsetLeft-55);
       }
       $('[data-close-session]')?.addEventListener('click',()=>{selectedBookingId=null;render()});
     }else previous='';

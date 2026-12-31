@@ -48,7 +48,7 @@ function saveFinancePlan(data) {
 }
 function financePeriodControl() {
   const range=KrugFinance.periodRange(financePeriod);
-  return `<div class="f-date-range"><label class="f-period">Период<select data-finance-period>${Object.entries(KrugFinance.periods).map(([k,v])=>`<option value="${k}" ${financePeriod===k?'selected':''}>${v}</option>`).join('')}${typeof financePeriod==='object'?'<option value="custom" selected>Выбранные даты</option>':''}</select></label><label class="f-period">С даты<input type="date" data-finance-from value="${range.start==='0001-01-01'?'':range.start}"></label><label class="f-period">По дату включительно<input type="date" data-finance-to value="${range.end}"></label><button type="button" class="btn secondary" data-finance-apply>Показать</button><p class="f-error" role="alert" data-finance-date-error></p></div>`;
+  return `<div class="f-date-range${typeof financePeriod==='object'?' choose-dates':''}"><label class="f-period">Период<select data-finance-period>${Object.entries(KrugFinance.periods).map(([k,v])=>`<option value="${k}" ${financePeriod===k?'selected':''}>${v}</option>`).join('')}${typeof financePeriod==='object'?'<option value="custom" selected>Выбранные даты</option>':'<option value="custom">Выбрать даты…</option>'}</select></label><small class="period-bounds">${range.start==='0001-01-01'?'По '+formatDate(range.end):formatDate(range.start)+' — '+formatDate(range.end)}</small><label class="f-period">С даты<input type="date" data-finance-from value="${range.start==='0001-01-01'?'':range.start}"></label><label class="f-period">По дату включительно<input type="date" data-finance-to value="${range.end}"></label><button type="button" class="btn secondary" data-finance-apply>Показать</button><p class="f-error" role="alert" data-finance-date-error></p></div>`;
 }
 function financeMetric(label,value,note='') { return `<article class="card f-metric"><span>${label}</span><strong>${money(value)}</strong><small>${financeEscape(note)}</small></article>`; }
 function financeBars(rows) {
@@ -138,7 +138,13 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('change',event=>{
   const el=event.target;if(!canManageExpenses()&&!(canViewFinance()&&el.hasAttribute('data-finance-period')))return;
-  if(el.hasAttribute('data-finance-period')){financePeriod=el.value;render();}
+  if(el.hasAttribute('data-finance-period')){
+    if(el.value==='custom'){
+      const range=el.closest('.f-date-range');
+      range.classList.add('choose-dates');
+      range.querySelector('[data-finance-from]').focus();
+    }else{financePeriod=el.value;render();}
+  }
   if(el.hasAttribute('data-expense-category')){expenseCategoryFilter=el.value;refreshExpenseList();}
   if(el.hasAttribute('data-expense-recurring')){expenseRecurringFilter=el.value;refreshExpenseList();}
 });

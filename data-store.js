@@ -84,7 +84,8 @@
         const next = {...this.snapshot, ...clone(value)};
         const serialized = JSON.stringify(next);
         this.adapter.write(serialized);
-        this.snapshot = clone(next);
+        // Incoming values are already detached by clone(value); keep the exact persisted snapshot.
+        this.snapshot = JSON.parse(serialized);
         this.lastError = null;
         return true;
       } catch (error) { return this.fail('write', error); }

@@ -33,9 +33,19 @@ function setupTimers(){
  let banner=document.querySelector('[data-clock-notice]');
  if(!banner){banner=document.createElement('div');banner.dataset.clockNotice='';top.after(banner);}
  const due=accessibleBookings().filter(x=>!x.miniAppBookingId&&sessionPhase(x)==='due'&&canChangeBookingStatus(x));
+ const expanded=banner.querySelector('details')?.open;
  banner.hidden=!due.length;banner.replaceChildren();
+ banner.classList.toggle('clock-compact',!['dashboard','calendar'].includes(view));
+ let target=banner;
+ if(due.length && banner.classList.contains('clock-compact')){
+  target=document.createElement('details');
+  target.open=!!expanded;
+  const summary=document.createElement('summary');
+  summary.textContent='К завершению: '+due.length;
+  target.append(summary);banner.append(target);
+ }
  for(const x of due){
- const btn=document.createElement('button');btn.className='btn secondary';btn.textContent=x.client+' · '+formatDate(x.date)+' '+x.time+' · Завершить сессию';btn.onclick=()=>openSessionReview(x);banner.append(btn);
+ const btn=document.createElement('button');btn.className='btn secondary';btn.textContent=x.client+' · '+formatDate(x.date)+' '+x.time+' · Завершить сессию';btn.onclick=()=>openSessionReview(x);target.append(btn);
  }
 }
 function markAbsent(b){

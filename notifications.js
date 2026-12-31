@@ -141,7 +141,8 @@ function collectNotificationChanges() {
     const after = new Map((state[collection] || []).map(e => [e.id, e]));
     for (const id of new Set([...before.keys(), ...after.keys()])) {
       const old = before.get(id), next = after.get(id), entity = next || old;
-      const fields = Object.keys(notificationFields[collection]).filter(k => JSON.stringify(old?.[k]) !== JSON.stringify(next?.[k]));
+      const fields = Object.keys(notificationFields[collection]).filter(k =>
+        old?.[k] !== next?.[k] && JSON.stringify(old?.[k]) !== JSON.stringify(next?.[k]));
       if (old && next && !fields.length) continue;
       // Derived client contacts are part of a booking/payment save, not separate activity.
       if (collection === 'clients' && !fields.some(k => ['status', 'notes', 'tags'].includes(k) && old && JSON.stringify(old[k]) !== JSON.stringify(next?.[k]))) {
@@ -210,8 +211,9 @@ function checkUpcomingBookingReminders(now = Date.now(), persist = true) {
   const p = notificationPreferences(), generated = [];
   const userId = currentUser().id;
   for (const b of accessibleBookings()) {
+    if (!['заявка', 'подтверждено'].includes(b.status)) continue;
     const start = studioTimestamp(b.date,b.time);
-    if (!['заявка', 'подтверждено'].includes(b.status) || !Number.isFinite(start) || start <= now) continue;
+    if (!Number.isFinite(start) || start <= now) continue;
     const due = [5, 15, 30].filter(offset => p.offsets[offset] !== false && start - now <= offset * 60000);
     if (!due.length) continue;
     const offset = due[0], key = JSON.stringify([userId, b.id, start, offset]);

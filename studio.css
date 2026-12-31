@@ -66,6 +66,18 @@ body .calendar-page .calendar-toolbar .actions button{min-height:40px!important}
 body .content .calendar-page .calendar-toolbar .actions>*{width:auto!important;flex:0 1 auto!important}
 }
 [data-clock-notice]:not([hidden]){padding:12px 16px;margin-bottom:12px;border-left:3px solid #ff6633;color:#ffb390;background:#241912}
+[data-clock-notice].clock-compact:not([hidden]){padding:0 12px;margin-bottom:6px}
+.clock-compact summary,.booking-money-options summary{display:list-item;cursor:pointer;line-height:42px}
+.clock-compact details[open]{padding-bottom:10px}
+.booking-money-options{grid-column:1/-1;width:100%}
+.booking-money-options .sale-field{margin:8px 0}
+.payment-pager{display:flex;align-items:center;justify-content:center;gap:12px;margin:12px 0;flex-wrap:wrap}
+body .f-date-range:not(.choose-dates)>:is(label:not(:first-child),[data-finance-apply]),
+body .f-date-range.choose-dates>.period-bounds{display:none!important}
+.period-bounds{color:var(--muted,#aaa);align-self:center;white-space:nowrap;font-size:12px}
+body .payments-page .inline-link{min-height:42px;display:inline-flex;align-items:center}
+body .krug-client-picker .krug-client-toggle{min-width:42px;min-height:42px;right:1px}
+body .krug-client-picker>input{padding-right:44px}
 [data-clock-controls] label{display:flex;align-items:center;gap:12px}
 [data-clock-controls] input{width:auto;max-width:95px}
 body .studio-tabs .app-mgmt-nav-button{width:auto!important;margin:0!important}

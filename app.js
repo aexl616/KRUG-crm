@@ -220,13 +220,21 @@ let studioBlockModalOpen = false;
 let editingStudioBlockId = null;
 let studioBlockDraft = null;
 let selectedStudioBlockId = null;
-let calendarMode = state.calendarSettings?.mode === "day" ? "day" : "week";
+const calendarModeKey='krug-calendar-mode-v1';
+function preferredCalendarMode(){
+  try { return localStorage.getItem(calendarModeKey) || state.calendarSettings?.mode; }
+  catch { return state.calendarSettings?.mode; }
+}
+let calendarMode = preferredCalendarMode() === "day" ? "day" : "week";
 let calendarDate = todayKey();
 let calendarWeekStart = weekStart(calendarDate);
 let calendarEmployeeFilter = "";
 let calendarStatusFilter = "";
 let calendarServiceFilter = "";
 let clientFilter = "";
+let paymentQuery = "";
+let paymentPage = 0;
+const paymentPageSize = 50;
 let clientStatusFilter = "";
 let clientTagFilter = "";
 let clientSegmentFilter = "all";
@@ -1428,8 +1436,16 @@ function financialWarnings() {
   const warnings = [];
   const add = (warning) => warnings.push({ level: "warning", date: "", amount: null, action: "", targetId: "", employeeId: "", ...warning });
 
+  const bookingIds = new Set(bookings.map(b=>b.id));
+  const firstLinked = new Map(), firstById = new Map();
+  payments.forEach((p,i)=>{
+    if(!firstLinked.has(p.bookingId)) firstLinked.set(p.bookingId,i);
+    if(!firstById.has(p.id)) firstById.set(p.id,i);
+  });
   bookings.filter((booking) => booking.status === "завершено").forEach((booking) => {
-    const payment = payments.find((item) => item.bookingId === booking.id || (booking.paymentId && item.id === booking.paymentId));
+    const direct = firstLinked.get(booking.id) ?? Infinity;
+    const legacy = booking.paymentId ? firstById.get(booking.paymentId) ?? Infinity : Infinity;
+    const payment = payments[Math.min(direct,legacy)];
     const bookingLabel = `${booking.clientName || booking.client || "Клиент не указан"} · ${booking.serviceName || booking.service || "услуга не указана"}`;
     if (!payment) add({ level: "critical", type: "Завершённая запись без платежа", description: bookingLabel, date: booking.date, amount: numberOrZero(booking.amount), action: "booking", targetId: booking.id, employeeId: bookingEmployeeId(booking) });
     if (!bookingEmployeeId(booking)) add({ level: "critical", type: "Запись завершена без сотрудника", description: bookingLabel, date: booking.date, amount: numberOrZero(booking.amount), action: "booking", targetId: booking.id });
@@ -1440,7 +1456,7 @@ function financialWarnings() {
   });
 
   payments.forEach((payment) => {
-    const linkedBookingMissing = payment.bookingId && !bookings.some((booking) => booking.id === payment.bookingId);
+    const linkedBookingMissing = payment.bookingId && !bookingIds.has(payment.bookingId);
     const deletedBookingMarker = !payment.bookingId && String(payment.comment || "").includes("Исходная запись удалена");
     if (linkedBookingMissing || deletedBookingMarker) {
       add({ type: "Платёж связан с удалённой записью", description: `${payment.client || "Клиент не указан"} · ${payment.service || "услуга не указана"}`, date: payment.date, amount: numberOrZero(payment.amount), action: "payment", targetId: payment.id });
@@ -2405,7 +2421,10 @@ function saveCalendarSettings() {
     status: calendarStatusFilter,
     service: calendarServiceFilter
   };
-  saveState();
+  // Only mode survives a reload. Navigating must never write an old business snapshot.
+  try {
+    if(localStorage.getItem(calendarModeKey)!==calendarMode)localStorage.setItem(calendarModeKey,calendarMode);
+  } catch { dataStorageNotice="Не удалось запомнить режим календаря."; }
 }
 
 function bookingEmployeeId(booking) {
@@ -3061,7 +3080,23 @@ function renderBookingForm() {
 }
 
 function renderPayments() {
-  const payments = filteredPayments();
+  const matches = filteredPayments();
+  // Keep child rows with their parent even across page boundaries.
+  const parents = new Set(matches.map(p=>p.bookingId).filter(Boolean));
+  const sessions = new Set();
+  for(const p of matches){
+    const id=p.sessionBookingId||p.tipBookingId;
+    if(id && parents.has(id) && !sessions.has(id) && matches.includes(paymentForBooking(id))) sessions.add(id);
+  }
+  const rows = matches.filter(p=>!(p.tipBookingId && sessions.has(p.tipBookingId) && p.saleStatus!=='cancelled' && Number(p.amount)>0) &&
+    !(p.sessionBookingId && sessions.has(p.sessionBookingId) && ['remote','certificate'].includes(p.saleKind) && p.saleStatus!=='cancelled'));
+  const last = Math.max(0, Math.ceil(rows.length/paymentPageSize)-1);
+  paymentPage = Math.min(paymentPage,last);
+  const payments = rows.slice(paymentPage*paymentPageSize,(paymentPage+1)*paymentPageSize);
+  const pager = last ? `<nav class="payment-pager" aria-label="Страницы оплат">
+    <button class="btn secondary" data-payment-page="${paymentPage-1}" ${paymentPage?'':'disabled'}>Назад</button>
+    <span>${paymentPage+1} из ${last+1}</span>
+    <button class="btn secondary" data-payment-page="${paymentPage+1}" ${paymentPage===last?'disabled':''}>Далее</button></nav>` : '';
   const formTitle = editingPaymentId ? "Редактировать оплату" : "Новая оплата";
   const payment = state.payments.find((item) => item.id === editingPaymentId) || {};
   const selectedService = payment.service || catalogServices()[0]?.name || "";
@@ -3081,7 +3116,7 @@ function renderPayments() {
     <div class="payments-page">
       <section class="card section">
         <div class="toolbar">
-          <input id="searchPayments" placeholder="Клиент, услуга или сотрудник" value="${clientFilter}" />
+          <input id="searchPayments" placeholder="Клиент, услуга или сотрудник" type="search" value="${escapeSettingsText(paymentQuery)}" />
         </div>
         ${
           payments.length
@@ -3094,7 +3129,8 @@ function renderPayments() {
                   </thead>
                   <tbody>${payments.map(renderPaymentRow).join("")}</tbody>
                 </table>
-              </div>`
+              </div>${pager}`
+            : paymentQuery.trim() ? renderEmptyState("Оплаты не найдены","Измените запрос или очистите поиск.","Сбросить поиск",'type="button" data-search-reset')
             : renderEmptyState("Пока нет платежей", "Платёж появится автоматически после завершения записи — проверьте фактическое поступление денег.", "Создать запись", 'type="button" data-action="openBookingModal"')
         }
       </section>
@@ -3210,7 +3246,7 @@ function renderPaymentRow(item) {
 }
 
 function filteredPayments() {
-  const q = clientFilter.trim().toLowerCase();
+  const q = paymentQuery.trim().toLowerCase();
   return [...state.payments]
     .sort((a, b) => b.date.localeCompare(a.date))
     .filter((item) => !q || [item.client, item.service, item.employee, item.soundEngineer, item.performer, item.method, item.comment].some((value) => String(value || "").toLowerCase().includes(q)));
@@ -4302,21 +4338,7 @@ function bindCommonEvents() {
     });
   });
 
-  document.querySelectorAll("[data-action='openBookingModal']").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (!canCreateBooking()) {
-        denyAccess();
-        render();
-        return;
-      }
-      editingBookingId = null;
-      bookingSlotDraft = null;
-      studioBlockModalOpen = false;
-      bookingModalOpen = true;
-      commandPaletteOpen = false;
-      render();
-    });
-  });
+
 
   document.querySelector("[data-action='toggleNotifications']")?.addEventListener("click", () => {
     notificationPanelOpen = !notificationPanelOpen;
@@ -4398,7 +4420,121 @@ function bindSearchResultEvents() {
   });
 }
 
+function bindResultActions(root) {
+  root.querySelectorAll("[data-action='openBookingModal']").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!canCreateBooking()) {
+        denyAccess();
+        render();
+        return;
+      }
+      editingBookingId = null;
+      bookingSlotDraft = null;
+      studioBlockModalOpen = false;
+      bookingModalOpen = true;
+      commandPaletteOpen = false;
+      render();
+    });
+  });
+  root.querySelectorAll("[data-client]").forEach((button) => {
+    button.addEventListener("click", () => {
+      selectedClientName = decodeURIComponent(button.dataset.client);
+      render();
+    });
+  });
+  root.querySelectorAll("[data-edit]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!canViewPayment()) return;
+      const payment = state.payments.find(p => p.id === button.dataset.edit);
+      if (!payment) return;
+      const linked = bookingForPayment(payment) || state.bookings.find(b => b.paymentId === payment.id);
+      if (linked?.status === "завершено" && !linked.miniAppBookingId && canEditBooking(linked)) {
+        editingPaymentId = null;
+        openSessionReview(linked, payment);
+        return;
+      }
+      editingPaymentId = button.dataset.edit;
+      view = "payments";
+      render();
+    });
+  });
+  root.querySelectorAll("[data-open-booking]").forEach((card) => {
+    card.addEventListener("click", (event) => {
+      if (card.classList.contains("booking-card") && event.target.closest("button")) return;
+      const booking = state.bookings.find((item) => item.id === card.dataset.openBooking);
+      if (!canViewBooking(booking)) {
+        denyAccess();
+        render();
+        return;
+      }
+      selectedBookingId = card.dataset.openBooking;
+      selectedStudioBlockId = null;
+      if (booking) {
+        calendarDate = booking.date;
+        calendarWeekStart = weekStart(calendarDate);
+        if (!calendarBookingMatches(booking)) {
+          calendarEmployeeFilter = "";
+          calendarStatusFilter = "";
+          calendarServiceFilter = "";
+        }
+        saveCalendarSettings();
+      }
+      editingBookingId = null;
+      bookingModalOpen = false;
+      view = "calendar";
+      render();
+    });
+  });
+  root.querySelectorAll("[data-delete]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const payment=state.payments.find(p=>p.id===button.dataset.delete);
+      if (!canDeletePaymentSeparately(payment)) return alert("Эту оплату нельзя удалить отдельно.");
+      if (!confirmDestructive("Удалить оплату?")) return;
+      state.payments = state.payments.filter((item) => item.id !== button.dataset.delete);
+      saveState();
+      render();
+    });
+  });
+}
+
+function refreshSearchResults(input) {
+  const page = view === 'payments' ? renderPayments : view === 'clients' ? renderClients : renderBookings;
+  const selector = view === 'payments' ? '.payments-page > section:first-child' :
+    view === 'clients' ? '.crm-clients-clean' : '.crm-bookings-clean > section';
+  const container = input.closest(selector);
+  if (!container) return;
+  const template = document.createElement('template');
+  template.innerHTML = page();
+  const next = template.content.querySelector(selector);
+  const bar = input.parentElement;
+  const nextBar = next.querySelector('#'+input.id).parentElement;
+  // Keep the live input (including IME composition and caret) in the document.
+  const count = container.querySelector('.crm-section-head p');
+  if (count) count.textContent = next.querySelector('.crm-section-head p').textContent;
+  while (bar.nextElementSibling) bar.nextElementSibling.remove();
+  const fragment = document.createDocumentFragment();
+  while (nextBar.nextElementSibling) fragment.append(nextBar.nextElementSibling);
+  bindResultActions(fragment);
+  container.append(fragment);
+}
+
 function bindViewEvents() {
+  bindResultActions(document);
+  app.onclick = event => {
+    const button = event.target.closest('[data-search-reset],[data-payment-page]');
+    if (!button) return;
+    const field = app.querySelector('#searchPayments,#bookingSearchFilter');
+    if (!field) return;
+    if (button.hasAttribute('data-search-reset')) {
+      field.value = '';
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+      field.focus();
+    } else {
+      paymentPage = Number(button.dataset.paymentPage);
+      refreshSearchResults(field);
+      field.scrollIntoView({block:'center'});
+    }
+  };
   document.querySelector("[data-action='prevCalendarPeriod']")?.addEventListener("click", () => {
     calendarDate = addDays(calendarDate, calendarMode === "day" ? -1 : -7);
     calendarWeekStart = weekStart(calendarDate);
@@ -4699,9 +4835,14 @@ function bindViewEvents() {
   });
 
   document.querySelector("#searchPayments")?.addEventListener("input", (event) => {
-    clientFilter = event.target.value;
-    selectedClientName = null;
-    render();
+    if (view === 'payments') {
+      paymentQuery = event.target.value;
+      paymentPage = 0;
+    } else {
+      clientFilter = event.target.value;
+      selectedClientName = null;
+    }
+    refreshSearchResults(event.target);
   });
 
   document.querySelector("#clientSort")?.addEventListener("change", (event) => {
@@ -4731,7 +4872,7 @@ function bindViewEvents() {
 
   document.querySelector("#bookingSearchFilter")?.addEventListener("input", (event) => {
     bookingSearchFilter = event.target.value;
-    render();
+    refreshSearchResults(event.target);
   });
 
   document.querySelector("#bookingStatusFilter")?.addEventListener("change", (event) => {
@@ -5154,12 +5295,7 @@ function bindViewEvents() {
     mutate();saveState();finish();
   });
 
-  document.querySelectorAll("[data-client]").forEach((button) => {
-    button.addEventListener("click", () => {
-      selectedClientName = decodeURIComponent(button.dataset.client);
-      render();
-    });
-  });
+
 
   document.querySelectorAll("[data-new-booking-client]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -5234,22 +5370,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-edit]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (!canViewPayment()) return;
-      const payment = state.payments.find(p => p.id === button.dataset.edit);
-      if (!payment) return;
-      const linked = bookingForPayment(payment) || state.bookings.find(b => b.paymentId === payment.id);
-      if (linked?.status === "завершено" && !linked.miniAppBookingId && canEditBooking(linked)) {
-        editingPaymentId = null;
-        openSessionReview(linked, payment);
-        return;
-      }
-      editingPaymentId = button.dataset.edit;
-      view = "payments";
-      render();
-    });
-  });
+
 
   document.querySelectorAll("[data-edit-booking]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -5261,33 +5382,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-open-booking]").forEach((card) => {
-    card.addEventListener("click", (event) => {
-      if (card.classList.contains("booking-card") && event.target.closest("button")) return;
-      const booking = state.bookings.find((item) => item.id === card.dataset.openBooking);
-      if (!canViewBooking(booking)) {
-        denyAccess();
-        render();
-        return;
-      }
-      selectedBookingId = card.dataset.openBooking;
-      selectedStudioBlockId = null;
-      if (booking) {
-        calendarDate = booking.date;
-        calendarWeekStart = weekStart(calendarDate);
-        if (!calendarBookingMatches(booking)) {
-          calendarEmployeeFilter = "";
-          calendarStatusFilter = "";
-          calendarServiceFilter = "";
-        }
-        saveCalendarSettings();
-      }
-      editingBookingId = null;
-      bookingModalOpen = false;
-      view = "calendar";
-      render();
-    });
-  });
+
 
   document.querySelectorAll("[data-open-payment]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -5325,16 +5420,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const payment=state.payments.find(p=>p.id===button.dataset.delete);
-      if (!canDeletePaymentSeparately(payment)) return alert("Эту оплату нельзя удалить отдельно.");
-      if (!confirmDestructive("Удалить оплату?")) return;
-      state.payments = state.payments.filter((item) => item.id !== button.dataset.delete);
-      saveState();
-      render();
-    });
-  });
+
 
   document.querySelector("#userForm")?.addEventListener("submit", (event) => {
     event.preventDefault();

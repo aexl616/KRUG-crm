@@ -106,8 +106,27 @@
     const actualPayments=payments.filter(p=>inside(p.date));
     const actualExpenses=expenses.filter(e=>inside(e.date));
     const actualPayouts=payouts.filter(p=>paid(p) && inside(payoutDate(p)));
-    const linked = b => payments.filter(p=>p.bookingId === b.id || (!p.bookingId && p.id === b.paymentId)||p.redeemedBookingId===b.id)
-      .map(p=>p.saleKind==='certificate'&&p.redeemedBookingId===b.id?{...p,amount:Math.min(b.amount,p.amount)}:p);
+    // Resolve direct, legacy and certificate links once per calculation.
+    const byBooking=new Map(), byPayment=new Map();
+    const index=(map,key,row)=>{
+      if(!key)return;
+      if(!map.has(key))map.set(key,[]);
+      map.get(key).push(row);
+    };
+    for(const b of bookings){
+      index(byBooking,b.id,b);
+      index(byPayment,b.paymentId,b);
+    }
+    const links=new Map(), matched=new Set();
+    for(const p of payments){
+      const targets=new Set([...(p.bookingId?byBooking.get(p.bookingId):byPayment.get(p.id))||[],
+        ...byBooking.get(p.redeemedBookingId)||[]]);
+      for(const b of targets){
+        if(p.bookingId===b.id||(!p.bookingId&&p.id===b.paymentId))matched.add(p);
+        index(links,b,p.saleKind==='certificate'&&p.redeemedBookingId===b.id?{...p,amount:Math.min(b.amount,p.amount)}:p);
+      }
+    }
+    const linked=b=>links.get(b)||[];
     const received = b => sum(linked(b).filter(p=>until(p.date)));
     const unpaid = b => Math.max(0,amount(amount(b.amount)-received(b)));
     const employees=employeeRows(data,end,end===today);
@@ -150,7 +169,7 @@
       if(receivedAmount>amount(b.amount)) add('overpayment','warning','Переплата по записи','booking',b.id,amount(receivedAmount-amount(b.amount)),b.client || '');
     });
     bookings.filter(b=>inside(b.date)&&b.status!=='завершено'&&b.status!=='отменено'&&!employeeId(data,b)).forEach(b=>add('booking_without_employee','warning','Запись без сотрудника','booking',b.id,null,b.client || ''));
-    actualPayments.forEach(p=>{if(!p.saleKind&&!bookings.some(b=>p.bookingId===b.id || (!p.bookingId && b.paymentId===p.id)))add('unlinked_payment','info','Платёж без записи','payment',p.id,amount(p.amount),p.client || '');});
+    actualPayments.forEach(p=>{if(!p.saleKind&&!matched.has(p))add('unlinked_payment','info','Платёж без записи','payment',p.id,amount(p.amount),p.client || '');});
     employees.filter(e=>e.overpaid>0).forEach(e=>add('payout_over_earned','critical','Выплаты превышают начисления','employee',e.id,e.overpaid,e.name));
     actualExpenses.forEach(e=>{if(cents(e.amount)<=0)add('invalid_expense','critical','Расход должен быть больше нуля','expense',e.id,amount(e.amount),e.title);});
     const recurring=new Map();actualExpenses.filter(e=>e.recurring).forEach(e=>{const id=expenseSignature(e)+e.date.slice(0,7);if(recurring.has(id))add('duplicate_recurring','warning','Повтор ежемесячного расхода','expense',e.id,amount(e.amount),e.title);else recurring.set(id,e);});

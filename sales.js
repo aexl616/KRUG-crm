@@ -87,7 +87,18 @@ document.addEventListener('click',event=>{
 // Status is derived from completed studio sessions; never from future bookings, tips or online orders.
 function withAutoClientStatuses(fn){
  const prior=state.clients;
- state.clients=(prior||[]).map(c=>({...c,status:KrugFinance.classifyClient(c,state.bookings,todayKey()).status,tags:c.status==='Проблемный'?[...new Set([...(c.tags||[]),'проблемный'])]:c.tags}));
+ const today=todayKey(),byId=new Map();
+ for(const b of state.bookings||[]){
+  if(!b.clientId||b.status!=='завершено')continue;
+  if(!byId.has(b.clientId))byId.set(b.clientId,[]);
+  byId.get(b.clientId).push(b);
+ }
+ state.clients=(prior||[]).map(c=>{
+  const ids=new Set([c.id,c.miniAppClientId?'miniapp-client-'+c.miniAppClientId:null].filter(Boolean));
+  const history=Array.from(ids).flatMap(id=>byId.get(id)||[]);
+  const meta=KrugFinance.classifyClient(c,history,today);
+  return {...c,status:meta.status,lastVisit132:meta.lastVisit,tags:c.status==='Проблемный'?[...new Set([...(c.tags||[]),'проблемный'])]:c.tags};
+ });
  try{return fn();}finally{state.clients=prior;}
 }
 const clientStatsBase=clientStats;clientStats=function(v){const stats=clientStatsBase(v);const c=findClient(v);if(!c)return stats;const m=KrugFinance.classifyClient(c,state.bookings,todayKey());return {...stats,lastBookingDate:m.lastVisit,daysSinceLast:m.daysSinceLast};};
@@ -290,10 +301,15 @@ function withTipForm(fn){return function(...args){
 renderBookingModal=withTipForm(bookingOnly(renderBookingModal));renderBookingForm=withTipForm(bookingOnly(renderBookingForm));
 function syncBookingTipPayments(){
  if(!allowed())return;
+ const tips=new Map(),paid=new Set();
+ for(const p of rows()){
+  if(p.tipBookingId&&!tips.has(p.tipBookingId))tips.set(p.tipBookingId,p);
+  if(p.bookingId)paid.add(p.bookingId);
+ }
  for(const b of state.bookings||[]){
   if(!b.id)continue;
-  const id='booking-tip-'+b.id,existing=rows().find(p=>p.tipBookingId===b.id),t=b.bookingTip;
-  if(b.status!=='завершено'&&rows().some(p=>p.bookingId===b.id)){
+  const existing=tips.get(b.id),t=b.bookingTip;
+  if(b.status!=='завершено'&&paid.has(b.id)){
    state.payments=rows().filter(p=>p.bookingId!==b.id);
    b.paymentCreated=false;b.paymentId='';
   }

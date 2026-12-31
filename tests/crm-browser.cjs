@@ -68,6 +68,31 @@ async function check(browser,width,certificate){
   return [state.payments.some(canDeletePaymentSeparately),canDeletePaymentSeparately(manual),
    renderPaymentRow(manual).includes('&lt;b&gt;комментарий&lt;/b&gt;')];
  }),[false,true,true]);
+ if(!certificate){
+  for(const section of ['bookings','clients','payments']){
+   await page.evaluate(id=>{view=id;render()},section);
+   const field=page.locator(section==='bookings'?'#bookingSearchFilter':'#searchPayments');
+   assert.equal(await field.inputValue(),'');
+   if(section==='payments')assert.equal(await page.locator('.payments-page tbody tr').count(),1);
+   await field.pressSequentially('Проверка');
+   await field.press('ArrowLeft');
+   await field.press('Backspace');
+   await field.pressSequentially('к');
+   assert.deepEqual(await field.evaluate(e=>[e.value,e.selectionStart,e===document.activeElement]),['Проверка',7,true]);
+   await field.fill('НетСовпадений');
+   await page.locator('[data-search-reset]').click();
+   assert.equal(await field.inputValue(),'');
+   if(section==='clients')await field.fill('НетСовпадений');
+  }
+  await page.evaluate(()=>{selectedBookingId=null;view='calendar';calendarMode='week';render()});
+  const position=()=>page.locator('.calendar-grid').evaluate(e=>[e.scrollTop,e.scrollLeft]);
+  await page.locator('.calendar-grid').evaluate(e=>{e.scrollTop=975;e.scrollLeft=150});
+  const initial=await position();
+  for(const action of ['nextCalendarPeriod','prevCalendarPeriod']){
+   await page.locator('[data-action='+action+']').first().click();
+   assert.deepEqual(await position(),initial);
+  }
+ }
  const before=await snapshot();
  await page.reload();
  assert.deepEqual(await snapshot(),before);
