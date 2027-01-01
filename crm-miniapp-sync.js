@@ -300,7 +300,7 @@
   }
 
   setTimeout(syncNow, 600);
-  setInterval(syncNow, POLL_MS);
+  setInterval(()=>{if(!document.hidden)syncNow()}, POLL_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
   document.addEventListener('krug:miniapp-refresh', syncNow);
 })();

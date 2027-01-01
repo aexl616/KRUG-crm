@@ -89,7 +89,6 @@
           const marker = '<section class="card section"><h2>Что хотите сделать?</h2>';
           return html.includes(marker) ? html.replace(marker, `${renderTrend()}${marker}`) : `${renderTrend()}${html}`;
         };
-        try { render(); } catch (error) { console.warn('[KRUG CRM] finance chart hotfix render skipped', error); }
       })();
     </script>
     <link rel="stylesheet" href="studio.css">

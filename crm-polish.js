@@ -85,10 +85,10 @@
     return `<button class="crm-booking-row ${booking.id===selectedBookingId?"selected":""} ${booking.status==='отменено'?'is-cancelled':''}" type="button" data-open-booking="${booking.id}"><span class="crm-booking-date"><strong>${formatDate(booking.date)}</strong><small>${esc(booking.time)} · ${esc(booking.duration || '1 час')}</small></span><span class="crm-booking-client"><strong>${esc(booking.client || 'Без имени')}</strong><small>${esc(booking.phone || booking.telegram || 'контакт не указан')}</small></span><span class="crm-booking-service"><strong>${esc(booking.serviceName || booking.service || 'Услуга')}</strong><small>${esc(booking.employee || 'сотрудник не указан')}</small></span><strong class="crm-booking-price">${money(booking.amount)}</strong><span class="status-pill status-${String(booking.status).replaceAll(' ','-')}">${typeof studioStatus==="function"?studioStatus(booking):statusTitle(booking.status)}</span></button>`;
   };
 
-  renderBookings = function renderBookingsClean() {
+  renderBookings = function renderBookingsClean(rows = items => items.map(renderBookingCard).join('')) {
     const bookings = filteredBookings();
     const scoped = Boolean(bookingDateFilter || bookingStatusFilter || bookingEmployeeFilter || bookingServiceFilter);
-    return `<div class="crm-bookings-clean"><section class="crm-clean-section"><div class="crm-section-head"><div><h2>Все записи</h2><p>${bookings.length} ${plural(bookings.length,'результат','результата','результатов')}</p></div>${canCreateBooking()?'<button class="btn" type="button" data-action="openBookingModal">+ Новая запись</button>':''}</div><div class="schedule-search"><input type="search" id="bookingSearchFilter" aria-label="Поиск клиента" placeholder="Поиск клиента" value="${esc(bookingSearchFilter)}"/>${scoped?'<button type="button" class="btn secondary" data-all-sessions>Все записи</button>':''}</div><div class="crm-booking-list">${bookings.map(renderBookingCard).join('')||(bookingSearchFilter.trim()?renderEmptyState('Записи не найдены','Проверьте запрос или очистите поиск.','Сбросить поиск','type="button" data-search-reset'):renderEmptyState('Пока нет записей','Новые записи из Mini App и CRM появятся здесь.')+(canCreateBooking()?'<button class="btn" data-action="openBookingModal">Создать запись</button>':''))}</div></section></div>`;
+    return `<div class="crm-bookings-clean"><section class="crm-clean-section"><div class="crm-section-head"><div><h2>Все записи</h2><p>${bookings.length} ${plural(bookings.length,'результат','результата','результатов')}</p></div>${canCreateBooking()?'<button class="btn" type="button" data-action="openBookingModal">+ Новая запись</button>':''}</div><div class="schedule-search"><input type="search" id="bookingSearchFilter" aria-label="Поиск клиента" placeholder="Поиск клиента" value="${esc(bookingSearchFilter)}"/>${scoped?'<button type="button" class="btn secondary" data-all-sessions>Все записи</button>':''}</div><div class="crm-booking-list">${rows(bookings)||(bookingSearchFilter.trim()?renderEmptyState('Записи не найдены','Проверьте запрос или очистите поиск.','Сбросить поиск','type="button" data-search-reset'):renderEmptyState('Пока нет записей','Новые записи из Mini App и CRM появятся здесь.')+(canCreateBooking()?'<button class="btn" data-action="openBookingModal">Создать запись</button>':''))}</div></section></div>`;
   };
 
   renderClients = function renderClientsClean() {
@@ -176,7 +176,6 @@ html,body{background:var(--bg)!important;color:var(--text)!important}.app-shell{
   }
 
   injectVisualSystem();
-  try { render(); } catch (error) { console.warn('[KRUG CRM] 0.7 polish render skipped', error); }
 })();
 function profileHasHistory(c){
  return Boolean(c.miniAppClientId||c.telegramUserId||c.source==='miniapp'||c.loyaltyBalance||

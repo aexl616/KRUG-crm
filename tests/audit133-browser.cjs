@@ -6,8 +6,9 @@ const url = require('node:url').pathToFileURL(require('node:path').resolve(__dir
 const keys = ['clients','bookings','payments','expenses','payouts','studioBlocks','rules11','walletChanges'];
 
 async function audit(browser) {
-  let data, version=1, puts=0;
+  let data, version=1, puts=0,receipts=0;
   function cloud({action,changes,expectedVersion}) {
+    if(action==='receipts11'){receipts++;return {ok:true,data:'Синхронизировано'}}
     if(action==='put'){
       puts++;
       if(expectedVersion!==version) return {status:409,error:'CRM_STATE_CONFLICT'};
@@ -78,6 +79,9 @@ async function audit(browser) {
   await second.locator('[name=time]').fill('16:00');
   await submit(b,second);
   assert.deepEqual(data.bookings.map(x=>x.time),['14:00','16:00']);
+  await a.waitForFunction(()=>document.querySelector('[data-sync130]'));
+  const beforeExpenses=receipts;
+  assert.ok(beforeExpenses>0);
 
   await a.evaluate(()=>{window.down=true;view='expenses';expenseFormOpen=true;render()});
   await a.fill('#e-title','Аудит');
@@ -94,6 +98,16 @@ async function audit(browser) {
   await b.evaluate(()=>window.dispatchEvent(new Event('online')));
   await b.waitForFunction(()=>state.expenses.length===1);
   console.log('after reconnect',data.expenses.length,await b.evaluate(()=>state.expenses.length));
+  assert.equal(receipts,beforeExpenses);
+  assert.equal(await a.evaluate(()=>{
+    const original=KrugSyncCore.equal;
+    let checks=0;
+    try{
+      KrugSyncCore.equal=(...args)=>{checks++;return original(...args)};
+      KrugCloudState.paint();
+      return checks;
+    } finally {KrugSyncCore.equal=original}
+  }),0);
 
   const counts=()=>b.evaluate(()=>{
     const s=JSON.parse(localStorage['studio-income-app-v1']);

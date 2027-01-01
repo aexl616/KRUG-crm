@@ -236,7 +236,9 @@ saveState = function saveStateWithNotifications() {
   checkUpcomingBookingReminders(Date.now(), false);
   trimNotifications();
   const saved=notificationNativeSave();
-  if(saved) notificationSnapshot = notificationTakeSnapshot();
+  // The committed JSON snapshot is detached and replaced (never mutated) by DataStore.
+  if(saved) notificationSnapshot = Object.fromEntries(Object.keys(notificationFields)
+    .map(key=>[key,dataStore.snapshot[key]||[]]));
   if(saved)state.notifications.filter(n => !previousIds.has(n.id)).forEach(deliverSystemNotification);
   return saved;
   } catch(error) { return dataStore.fail("business-save",error); }
@@ -374,4 +376,3 @@ function runNotificationReminderCheck() {
 runNotificationReminderCheck();
 setInterval(runNotificationReminderCheck, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) runNotificationReminderCheck(); });
-render();

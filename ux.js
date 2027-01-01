@@ -166,5 +166,4 @@
     }
     if(view==='payments'&&editingPaymentId){const form=document.getElementById('paymentForm');form?.scrollIntoView({block:'start'});form?.querySelector('input:not([type="hidden"])')?.focus({preventScroll:true});}
   };
-  render();
 })();

@@ -2,7 +2,7 @@
 (function(root) {
   const STORAGE_KEY = 'studio-income-app-v1';
   const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-  function clone(value) {
+  function serialize(value) {
     const json = JSON.stringify(value, function(key, item) {
       if (typeof item === 'number' && !Number.isFinite(item)) throw new TypeError('Non-finite number');
       if (['bigint','function','symbol'].includes(typeof item)) throw new TypeError('Unsupported value');
@@ -11,21 +11,25 @@
       return item;
     });
     if (json === undefined) throw new TypeError('Missing data');
-    return JSON.parse(json);
+    return json;
   }
+  function clone(value) { return JSON.parse(serialize(value)); }
   class LocalStorageAdapter {
     constructor(getStorage = () => root.localStorage, key = STORAGE_KEY) {
       this.getStorage = getStorage;
       this.key = key;
     }
     read() { return this.live ?? this.getStorage().getItem(this.key); }
-    write(serialized) {
+    write(serialized, detached) {
       if (!this.cloud) return this.getStorage().setItem(this.key, serialized);
       // Keep the full snapshot in this tab only. Timers still need read-after-write.
-      const prefs = JSON.parse(serialized);
+      const prefs = detached ? {...detached} : JSON.parse(serialized);
       for (const key of this.privateFields) delete prefs[key];
       prefs.sessionUserId = null;
-      if (prefs.access) delete prefs.access.currentUserId;
+      if (prefs.access) {
+        prefs.access={...prefs.access};
+        delete prefs.access.currentUserId;
+      }
       this.getStorage().setItem(this.key, JSON.stringify(prefs));
       this.live = serialized;
     }
@@ -65,7 +69,8 @@
           this.writeBlocked = false;
           this.lastError = null;
         }
-        return clone(value);
+        // JSON.parse already detached this object from storage and snapshot.
+        return value;
       } catch (error) {
         this.writeBlocked = true;
         this.fail('read', error);
@@ -75,7 +80,8 @@
     loadState() {
       const saved = this.readState();
       try {
-        const normalized=this.normalize({...clone(this.defaults()), ...(saved || {})});
+        const input={...clone(this.defaults()), ...(saved || {})};
+        const normalized=this.normalizers.reduce((data,normalize)=>normalize(data),input);
         if(saved!==null){this.writeBlocked=false;this.migrationBlocked=false;this.lastError=null;}
         return normalized;
       } catch (error) {
@@ -90,11 +96,14 @@
         if (this.writeBlocked) throw new Error('Storage requires recovery before writing');
         if (!record(value)) throw new TypeError('State must be an object');
         // Undefined object properties are omitted; preserve earlier root fields.
-        const next = {...this.snapshot, ...clone(value)};
-        const serialized = JSON.stringify(next);
-        this.adapter.write(serialized);
-        // Incoming values are already detached by clone(value); keep the exact persisted snapshot.
-        this.snapshot = JSON.parse(serialized);
+        const next = {...this.snapshot};
+        for(const key of Object.keys(value))if(value[key]!==undefined)
+          Object.defineProperty(next,key,{value:value[key],enumerable:true,configurable:true});
+        const serialized = serialize(next);
+        const detached = JSON.parse(serialized);
+        this.adapter.write(serialized, detached);
+        // Keep a detached copy of exactly what was persisted.
+        this.snapshot = detached;
         this.lastError = null;
         return true;
       } catch (error) { return this.fail('write', error); }

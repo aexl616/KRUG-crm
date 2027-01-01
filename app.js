@@ -775,8 +775,13 @@ function calendarStartHour() { return generalSettings().calendarStartHour; }
 function calendarEndHour() { return generalSettings().calendarEndHour; }
 function defaultDuration() { return `${generalSettings().defaultBookingDuration} мин`; }
 function studioTimestamp(date,time) { return KrugSettings.eventTimestamp(date,time,generalSettings().timezone); }
+const moneyFormatters = new Map();
 function money(value) {
-  return new Intl.NumberFormat("ru-RU", { style: "currency", currency: generalSettings().currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value || 0);
+  const currency = generalSettings().currency;
+  if (!moneyFormatters.has(currency)) {
+    moneyFormatters.set(currency,new Intl.NumberFormat("ru-RU", { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }));
+  }
+  return moneyFormatters.get(currency).format(value || 0);
 }
 
 function numberOrZero(value) {
@@ -816,9 +821,10 @@ function bookingForPayment(payment) {
   return state.bookings.find((booking) => booking.id === payment.bookingId);
 }
 
+const shortDateFormatter = new Intl.DateTimeFormat("ru-RU");
 function formatDate(value) {
   const date = new Date(`${String(value || "").slice(0, 10)}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? "дата не указана" : new Intl.DateTimeFormat("ru-RU").format(date);
+  return Number.isNaN(date.getTime()) ? "дата не указана" : shortDateFormatter.format(date);
 }
 
 function addDays(dateString, days) {

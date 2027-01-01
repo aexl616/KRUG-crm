@@ -125,5 +125,4 @@ function studioTabs(){
     if(tab)tab.parentNode.scrollLeft=Math.max(0,tab.offsetLeft-tab.parentNode.offsetLeft-24);
     if(typeof setupTimers==='function')setupTimers();
   };
-  render();
 })();

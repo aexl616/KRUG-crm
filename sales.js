@@ -190,8 +190,47 @@ renderBookingDetailsPanel=function(){
  return badge?html.replace(marker,marker+`<div class="full">${badge}<strong>${tipText(b.bookingTip.amount,b.bookingTip.employeePercent)}</strong></div>`):html;
 };
 const listBase=renderBookings;
-renderBookings=function(){let html=listBase(), bookings=filteredBookings(), done=bookings.filter(b=>b.status==='завершено'), active=bookings.filter(b=>b.status!=='завершено');if(!done.length)return html;
- const old=bookings.map(renderBookingCard).join('');const replacement=active.map(renderBookingCard).join('')+`<details class="sale-completed booking-completed" ${bookingStatusFilter==='завершено'?'open':''}><summary>Завершённые · ${done.length}</summary>${done.slice().sort((a,b)=>studioTimestamp(b.date,b.time)-studioTimestamp(a.date,a.time)).map(renderBookingCard).join('')}</details>`;return html.replace(old,replacement);};
+const archivePageSize=40;
+function archiveRows(done,offset){
+ const end=offset+archivePageSize;
+ return done.slice(offset,end).map(renderBookingCard).join('')+
+   (end<done.length?'<button type="button" class="btn secondary" data-more-completed="'+end+'">Показать ещё · '+Math.min(done.length-end,archivePageSize)+'</button>':'');
+}
+function completedRows(rows){
+ return rows.filter(b=>b.status==='завершено').sort((a,b)=>
+   (b.date+' '+b.time).localeCompare(a.date+' '+a.time));
+}
+function bookingRows(rows){
+ const done=completedRows(rows);
+ const active=rows.filter(b=>b.status!=='завершено').map(renderBookingCard).join('');
+ if(!done.length)return active;
+ const open=bookingStatusFilter==='завершено'||!!bookingSearchFilter.trim();
+ const lazy=!open&&done.length>archivePageSize;
+ return active+'<details class="sale-completed booking-completed" '+(open?'open':'')+(lazy?' data-archive-lazy':'')+'><summary>Завершённые · '+done.length+'</summary>'+
+   (lazy?'':archiveRows(done,0))+'</details>';
+}
+renderBookings=()=>listBase(bookingRows);
+function appendArchive(container,offset){
+ const template=document.createElement('template');
+ template.innerHTML=archiveRows(completedRows(filteredBookings()),offset);
+ bindResultActions(template.content);
+ container.append(template.content);
+}
+document.addEventListener('toggle',event=>{
+ const archive=event.target;
+ if(archive.open&&archive.isConnected&&archive.hasAttribute('data-archive-lazy')){
+   archive.removeAttribute('data-archive-lazy');
+   appendArchive(archive,0);
+ }
+},true);
+document.addEventListener('click',event=>{
+ const more=event.target.closest('[data-more-completed]');
+ if(!more)return;
+ const archive=more.parentElement,offset=Number(more.dataset.moreCompleted);
+ const previous=more.previousElementSibling;
+ more.remove();appendArchive(archive,offset);
+ previous.nextElementSibling?.focus({preventScroll:true});
+});
 const oldFiltered=filteredBookings;filteredBookings=function(){const now=Date.now();return oldFiltered().sort((a,b)=>{const x=+new Date(a.date+'T'+a.time),y=+new Date(b.date+'T'+b.time);return (x>=now?0:1)-(y>=now?0:1)||(x>=now?x-y:y-x);});};
 const cal=renderCalendarBooking;renderCalendarBooking=function(b){let html=cal(b);
  const badge=tipBadge(b,true);

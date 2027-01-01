@@ -62,10 +62,13 @@ function ledger(state,bookingDurationMinutes){
  const entries=[],balances=Object.fromEntries(Object.keys(F.wallets).map(k=>[k,0]));
  let taxes=0,held=0,paid=0,reserve=0,cert=0;
  const actual=state.payments.filter(p=>p.salePaid!==false&&p.saleStatus!=='cancelled');
+ const bookings=new Map(),tips=new Map();
+ for(const b of state.bookings)if(!bookings.has(b.id))bookings.set(b.id,b);
+ for(const t of actual)if(t.tipBookingId&&!tips.has(t.tipBookingId))tips.set(t.tipBookingId,t);
  for(const p of actual){
   if(p.tipBookingId)continue;
-  const b=state.bookings.find(x=>x.id===p.bookingId)||{};
-  const tip=actual.find(x=>x.tipBookingId&&x.tipBookingId===p.bookingId);
+  const b=bookings.get(p.bookingId)||{};
+  const tip=tips.get(p.bookingId);
   const a=p.fin11||b.fin11||{};
   const id=a.external12?'out':p.employeeId||b.employeeId;
   if(b.studioLines?.length&&p.bookingId){

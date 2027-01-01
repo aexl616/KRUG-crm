@@ -17,8 +17,9 @@
   let pendingVersion=0,checking=false,lastCheck=0,offline=false,savingForm=false;
   function paint(){
     const btn=document.querySelector('[data-sync130]');if(!btn)return;
-    const label=offline?'Нет связи':blocked||uncertain?'Не сохранено':savingForm||dirty()?'Сохранение…':pendingVersion>cloudVersion?'Есть обновления':!bootstrapped?'Подключение…':'Синхронизировано';
-    btn.style.color=offline||blocked?'#ff6655':savingForm||dirty()?'#ff9933':pendingVersion>cloudVersion?'#6daaff':'#65cd91';
+    const pending=savingForm||!!pushTimer||syncing;
+    const label=offline?'Нет связи':blocked||uncertain?'Не сохранено':pending?'Сохранение…':pendingVersion>cloudVersion?'Есть обновления':!bootstrapped?'Подключение…':'Синхронизировано';
+    btn.style.color=offline||blocked||uncertain?'#ff6655':pending?'#ff9933':pendingVersion>cloudVersion?'#6daaff':'#65cd91';
     btn.title=label+(lastCheck?' · '+new Date(lastCheck).toLocaleTimeString('ru-RU'):'')+' · Обновить';
     btn.setAttribute('aria-label',btn.title);
     btn.onclick=()=>{if(editing())return alert('Завершите заполнение формы. Обновления загрузятся после закрытия.');refresh(true)};
@@ -91,7 +92,14 @@
       el.append(cancel);
     }
   }
-  function dirty(){return baseline&&!core.equal(baseline,snapshot());}
+  // Compare live rows synchronously. Detached copies are only needed across awaits.
+  function liveRows(){
+    return Object.fromEntries(writeCollections.map(k=>[k,Array.isArray(state[k])?state[k]:[]]));
+  }
+  function dirty(local=liveRows()){return !!baseline&&!core.equal(baseline,local);}
+  function receiptChange(changes){
+    return !!(changes.bookings||changes.payments);
+  }
   let connectedUser='', retryable=false, initialState=null, uncertain=null;
   const privateFields=[...COLLECTIONS,'notifications','sentReminderKeys','notificationCriticalKeys'];
   const sharedSnapshot=()=>Object.fromEntries(COLLECTIONS.map(k=>[k,clone(state[k]||[])]));
@@ -141,8 +149,8 @@
     }
     return draftKey()+':'+id;
   }
-  function compact(base,local){
-    const changes=core.delta(base,local),old={},next={};
+  function compact(base,local,changes=core.delta(base,local)){
+    const old={},next={};
     for(const [key,change] of Object.entries(changes)){
       const ids=new Set([...(change.remove||[]),...(change.upsert||[]).map(r=>r.id)]);
       old[key]=base[key].filter(r=>change.replace||ids.has(r.id));
@@ -169,12 +177,12 @@
     }
     return drafts;
   }
-  function persist(){
+  function persist(local=liveRows(),changes){
     if(!baseline)return true;
     try{
       const store=journal(),key=journalKey();
-      if(dirty()||uncertain){
-        const record=JSON.stringify({...compact(baseline,snapshot()),conflicted,uncertain});
+      if(uncertain||(changes?Object.keys(changes).length:dirty(local))){
+        const record=JSON.stringify({...compact(baseline,local,changes),conflicted,uncertain});
         store.setItem(key,record);
         if(store===sessionStorage)sessionStorage.setItem(draftKey(),record);
         else sessionStorage.removeItem(draftKey());
@@ -254,9 +262,9 @@
     }
     readCollections.forEach(key => {
       if (!Array.isArray(remote[key])) return;
-      const next = clone(remote[key]);
+      const next = remote[key];
       if (!core.equal(state[key] || [],next)) {
-        state[key] = next;
+        state[key] = clone(next);
         changed = true;
       }
     });
@@ -314,22 +322,22 @@
     syncing=true;const g=generation;
     try{
       for(let attempt=0;attempt<4;attempt++){
-        const sent=snapshot(),base=baseline;
-        if(!persist()){blocked=true;return false;}
+        const sent=snapshot(),base=baseline,changes=core.delta(base,sent);
+        if(!persist(sent,changes)){blocked=true;return false;}
         notice('Сохраняем изменения…');
         try{
-          const remote=await request('put',{expectedVersion:cloudVersion,changes:core.delta(base,sent),updatedBy:actor()});
+          const remote=await request('put',{expectedVersion:cloudVersion,changes,updatedBy:actor()});
           if(g!==generation||!remote)return false;
-          const local=snapshot();absorbRemote(remote);
+          const local=liveRows();absorbRemote(remote);
           const confirmed=remoteWrite(remote.data);
-          const merged=core.mergeSnapshots(sent,local,confirmed);
+          const merged=core.equal(sent,local)?{result:confirmed,conflicts:[]}:core.mergeSnapshots(sent,local,confirmed);
           const changed=applySnapshot({...remote.data,...merged.result});
           baseline=confirmed;persist();
-          if(baseSaveState)baseSaveState();
+          if(changed&&baseSaveState)baseSaveState();
           queueRender(changed);
           if(merged.conflicts.length){markBlocked('Одну и ту же запись изменили одновременно. Проверьте данные.',true);return false;}
           notice(dirty()?'Остались изменения для сохранения…':'');
-          document.dispatchEvent(new CustomEvent('krug:cloud-state',{detail:{direction:'push',version:cloudVersion,changed:true,read:[...readCollections],write:[...writeCollections]}}));
+          document.dispatchEvent(new CustomEvent('krug:cloud-state',{detail:{direction:'push',version:cloudVersion,changed:true,receipts:receiptChange(changes),read:[...readCollections],write:[...writeCollections]}}));
           return true;
         }catch(error){
           if(g!==generation)return false;
@@ -427,6 +435,7 @@
       }
       const result = baseSaveState.apply(this, args);
       if(result!==false&&schedulePush()===false){
+        blocked=true;
         if(pushTimer)clearTimeout(pushTimer);
         pushTimer=null;
         return false;
@@ -445,7 +454,7 @@
   });
   window.addEventListener?.('offline',()=>{offline=true;paint()});
   setInterval(()=>refresh(false),15000);
-  setInterval(()=>refresh(true),120000);
+  // The regular version poll discovers updates. Manual refresh and reconnect still force a pull.
   setInterval(()=>{
     if(!bootstrapped&&token()&&!booting)bootstrap().catch(()=>{});
     if(pendingRender&&!editing())renderWhenIdle();
@@ -483,7 +492,7 @@
         mutate();window.KrugPrepareTips?.();captureSettingsSnapshots();
         sent=snapshot();
       }finally{state=original;}
-      let base=baseline,version=cloudVersion,remote;
+      let base=baseline,version=cloudVersion,remote,changes;
       // Resolve an interrupted operation before submitting anything else.
       const fields=()=>form.elements?JSON.stringify([...new FormData(form)]):JSON.stringify(core.delta(before,sent));
       if(uncertain){
@@ -505,13 +514,14 @@
       for(let i=0;!remote&&i<4;i++){
         try{
           if(g!==generation)return;
-          uncertain={...compact(base,sent),fields:fields()};
+          changes=core.delta(base,sent);
+          uncertain={...compact(base,sent,changes),fields:fields()};
           form.pending130={finish};
           if(!persist()){
             uncertain=null;delete form.pending130;
             throw Object.assign(Error('Не удалось записать операцию на устройство.'),{status:507,local:true});
           }
-          remote=await request('put',{expectedVersion:version,changes:core.delta(base,sent),updatedBy:actor()});
+          remote=await request('put',{expectedVersion:version,changes,updatedBy:actor()});
           break;
         }catch(err){
           if(g!==generation)return;
@@ -541,7 +551,7 @@
       applySnapshot({...remote.data,...merged.result});baseline=confirmed;
       if(baseSaveState)baseSaveState();persist();
       if(merged.conflicts.length)markBlocked('Проверьте одновременные изменения.',true);
-      document.dispatchEvent(new CustomEvent('krug:cloud-state',{detail:{direction:'push',version:cloudVersion,changed:true,read:readCollections,write:writeCollections}}));
+      document.dispatchEvent(new CustomEvent('krug:cloud-state',{detail:{direction:'push',version:cloudVersion,changed:true,receipts:receiptChange(changes||core.delta(before,confirmed)),read:readCollections,write:writeCollections}}));
       delete form.pending130;
       if(button)button.textContent='Сохранено ✓';
       finish();

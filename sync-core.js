@@ -1,8 +1,22 @@
 (function(root){
 'use strict';
 const clone=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
-const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
-const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+// Compare JSON records directly. Object key order and omitted undefined fields are immaterial.
+function equal(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
+ if(Array.isArray(a)){
+  if(!Array.isArray(b)||a.length!==b.length)return false;
+  for(let i=0;i<a.length;i++)if(!equal(a[i],b[i]))return false;
+  return true;
+ }
+ if(Array.isArray(b))return false;
+ for(const k of Object.keys(a)){
+  if(a[k]!==undefined&&(!Object.hasOwn(b,k)||!equal(a[k],b[k])))return false;
+ }
+ for(const k of Object.keys(b))if(b[k]!==undefined&&(!Object.hasOwn(a,k)||a[k]===undefined))return false;
+ return true;
+}
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 function merge(base,local,remote,path,conflicts){
  if(equal(local,base))return clone(remote);

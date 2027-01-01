@@ -196,11 +196,10 @@
 
   /* Remove the duplicate content-level create button from the bookings list; sidebar/top-level create remains. */
   const renderBookingsBase08 = renderBookings;
-  renderBookings = function renderBookingsV08() {
-    const html = renderBookingsBase08();
+  renderBookings = function renderBookingsV08(rows) {
+    const html = renderBookingsBase08(rows);
     return html.replace(/<div class="crm-section-head"><div><h2>Все записи<\/h2>(.*?)<\/div><button class="btn" type="button" data-action="openBookingModal">\+ Новая запись<\/button><\/div>/s,'<div class="crm-section-head"><div><h2>Все записи</h2>$1</div></div>');
   };
 
   injectV08Styles();
-  try { render(); } catch (error) { console.warn('[KRUG CRM] v0.8 render skipped', error); }
 })();

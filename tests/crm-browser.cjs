@@ -96,6 +96,40 @@ async function check(browser,width,certificate){
  const before=await snapshot();
  await page.reload();
  assert.deepEqual(await snapshot(),before);
+ if(!certificate){
+  await page.evaluate(()=>{
+   state.sessionUserId='u1';view='bookings';bookingSearchFilter='';
+   for(let i=1;i<=84;i++)state.bookings.push({...state.bookings[0],
+     id:'archive-'+i,date:addDays(todayKey(),-i),client:'Архив '+i,clientName:'Архив '+i});
+   render();
+  });
+  const archive=page.locator('.booking-completed');
+  const rows=archive.locator('[data-open-booking]');
+  assert.equal(await rows.count(),0);
+  await archive.locator('summary').click();
+  await rows.first().waitFor();
+  assert.equal(await rows.count(),40);
+  await archive.locator('[data-more-completed]').click();
+  assert.equal(await rows.count(),80);
+  await archive.locator('[data-more-completed]').click();
+  assert.equal(await rows.count(),85);
+  await page.locator('#bookingSearchFilter').fill('Архив 84');
+  assert.equal(await rows.count(),1);
+  await rows.first().click();
+  assert.equal(await page.evaluate(()=>selectedBookingId),'archive-84');
+  for(const section of ['reports','payouts','budget']){
+   await page.evaluate(id=>{view=id;selectedBookingId=null;financePeriod='all';render()},section);
+   const detail=page.locator('[data-order-detail]').first();
+   assert.equal(await detail.locator('p').count(),0);
+   await detail.locator('summary').click();
+   await detail.locator('p').first().waitFor();
+   const count=await detail.locator('p').count();
+   assert.match(await detail.innerText(),/НПД/);
+   await detail.locator('summary').click();
+   await detail.locator('summary').click();
+   assert.equal(await detail.locator('p').count(),count);
+  }
+ }
  assert.deepEqual(errors,[]);
  await page.close();
  console.log('PASS',width,certificate?'certificate':'bookings','and reload');

@@ -109,8 +109,8 @@ document.addEventListener('click',e=>{
  saveState();render();
 });
 
-function overview(editable=false){
- const l=ledger(),due=l.taxes-l.paid;
+function overview(editable=false,l=ledger()){
+ const due=l.taxes-l.paid;
  return `<section class="card section"><h2>Остатки на сегодня</h2><div class="actions"><button class="btn" data-tax11 ${due<=0?'disabled':''}>Оплатить налог</button><button class="btn secondary" data-wage11>Выдать зарплату</button></div><div class="k11 balance-grid">${Object.entries(l.balances).map(([k,v])=>editable?`<div class="wallet-item">${financeMetric(F.wallets[k],v/100)}<button class="link-button" data-wallet-edit="${k}" aria-label="Изменить остаток · ${F.wallets[k]}">Изменить</button></div>`:financeMetric(F.wallets[k],v/100)).join('')}${financeMetric('Резерв исполнителей и операционки',l.reserve/100)}${financeMetric('Сертификаты и бонусы',l.cert/100)}${financeMetric('НПД к уплате',due/100,'Начислено '+M(l.taxes)+' · в резерве '+M(Math.max(0,l.held-l.paid))+' · оплачено '+M(l.paid))}</div>
  ${outList(l)}</section>`;
 }
@@ -127,15 +127,30 @@ async function sync(){
  finally{syncing=false;if(retry){retry=false;sync()}}
  document.querySelectorAll('[data-sheet-status]').forEach(x=>x.textContent=sheetStatus);
 }
-document.addEventListener('krug:cloud-state',e=>{if(e.detail.direction==='push')sync()});
+document.addEventListener('krug:cloud-state',e=>{if(e.detail.direction==='push'&&e.detail.receipts!==false)sync()});
 document.addEventListener('click',e=>{if(e.target.closest('[data-sheet-sync]'))sync()});
-function reports(){
- const l=ledger(),range=KrugFinance.periodRange(financePeriod),inside=d=>d>=range.start&&d<=range.end;
- const line=(name,value)=>`<p>${E(name)} · <b>${M(value)}</b></p>`;
- return `<section class="card section"><h2>Распределение по заказам</h2><p data-sheet-status>${E(sheetStatus)}</p><button class="btn secondary" data-sheet-sync>Обновить реестр чеков</button>${financePeriodControl()}${l.entries.filter(({p})=>inside(p.date)).reverse().map(({p,a,o})=>`<details class="sale-completed"><summary>${formatDate(p.date)} · ${E(p.client||'Сертификат')} · ${E(p.service)} · ${M(o.gross)} ${o.review?' · Проверить':''}</summary>
- <p>${E(a.method||p.method||'Уточнить')} · Цена ${money(a.base??p.amount)} · Скидка ${money((a.base??p.amount)-p.amount)} · Чаевые ${M(o.gross-Math.round(p.amount*100))} · НПД ${o.tax===null?'Уточнить':M(o.tax)}</p>
- ${o.roles.map(x=>line(x.role+' · '+(people()[x.id]||x.id||'Уточнить')+' · '+(x.status==='К выплате'&&state.expenses.some(e=>e.out12===JSON.stringify([p.id||p.clientId,p.line12||0,x.role]))?'Выплачено':x.status),x.value)).join('')}
- ${Object.keys(o.shares).map(k=>line(F.wallets[k],o.shares[k])).join('')}</details>`).join('')}
+const reportDetails=new WeakMap();
+let currentReport=[];
+function reportLine(name,value){return `<p>${E(name)} · <b>${M(value)}</b></p>`}
+function reportBody({p,a,o}){
+ const names=people(),paid=new Set(state.expenses.map(e=>e.out12));
+ return ` <p>${E(a.method||p.method||'Уточнить')} · Цена ${money(a.base??p.amount)} · Скидка ${money((a.base??p.amount)-p.amount)} · Чаевые ${M(o.gross-Math.round(p.amount*100))} · НПД ${o.tax===null?'Уточнить':M(o.tax)}</p>
+ ${o.roles.map(x=>reportLine(x.role+' · '+(names[x.id]||x.id||'Уточнить')+' · '+(x.status==='К выплате'&&paid.has(JSON.stringify([p.id||p.clientId,p.line12||0,x.role]))?'Выплачено':x.status),x.value)).join('')}
+ ${Object.keys(o.shares).map(k=>reportLine(F.wallets[k],o.shares[k])).join('')}`;
+}
+document.addEventListener('toggle',event=>{
+ const d=event.target;
+ if(!d.open||!d.isConnected||!d.hasAttribute('data-order-detail')||!isManagerRole()||reportDetails.has(d))return;
+ const entry=currentReport[Number(d.dataset.orderDetail)];
+ if(!entry)return;
+ d.insertAdjacentHTML('beforeend',reportBody(entry));
+ reportDetails.set(d,true);
+},true);
+function reports(l=ledger()){
+ const range=KrugFinance.periodRange(financePeriod),inside=d=>d>=range.start&&d<=range.end;
+ const line=reportLine;
+ currentReport=l.entries.filter(({p})=>inside(p.date)).reverse();
+ return `<section class="card section"><h2>Распределение по заказам</h2><p data-sheet-status>${E(sheetStatus)}</p><button class="btn secondary" data-sheet-sync>Обновить реестр чеков</button>${financePeriodControl()}${currentReport.map(({p,o},index)=>`<details class="sale-completed" data-order-detail="${index}"><summary>${formatDate(p.date)} · ${E(p.client||'Сертификат')} · ${E(p.service)} · ${M(o.gross)} ${o.review?' · Проверить':''}</summary></details>`).join('')}
  <h3>Выплаты и налог</h3>${[...state.expenses.filter(e=>e.tax11||e.out12),...state.payouts].filter(p=>inside(p.date)).map(p=>line(formatDate(p.date)+' · '+(p.tax11?'НПД':p.title||p.employee)+' · '+(p.author||''),Math.round(p.amount*100))).join('')}</section>`;
 }
 function settings(){
@@ -222,8 +237,12 @@ function redemptionForm(f,old){
 }
 
 const originalBudget=renderBudget,originalPayouts=renderPayouts,originalReports=renderReports;
-renderBudget=()=>isManagerRole()?overview(true)+walletHistory()+reports():originalBudget();
-renderPayouts=()=>isManagerRole()?overview()+reports():originalPayouts();
+function walletPage(editable){
+ const l=ledger();
+ return overview(editable,l)+(editable?walletHistory():'')+reports(l);
+}
+renderBudget=()=>isManagerRole()?walletPage(true):originalBudget();
+renderPayouts=()=>isManagerRole()?walletPage(false):originalPayouts();
 renderReports=()=>isManagerRole()?reports()+originalReports():originalReports();
 renderPayoutSettings=renderDistributionSettings=settings;
 window.Studio11={assignmentFields,cashState,redemptionForm,fields,terms,overview,reports,settings,ledger,people};
