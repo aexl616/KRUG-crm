@@ -20,6 +20,14 @@ function load({snapshot,rpcResult={version:3,data:{clients:[],bookings:[],studio
 }
 function req(body,token=session){return {method:'POST',headers:{authorization:`Bearer ${token}`},body};}
 
+test('poll reads only the authenticated version',async()=>{
+  const {handler,calls}=load({rpcResult:{version:42}});
+  const res=response();
+  await handler(req({action:'version'}),res);
+  assert.deepEqual(calls,[{route:'rpc/krug_crm_state_version',body:{p_session:session}}]);
+  assert.deepEqual(res.body.data,{version:42});
+});
+
 test('get reads shared CRM state through employee session RPC',async()=>{
   const {handler,calls}=load();const res=response();await handler(req({action:'get'}),res);
   assert.equal(res.statusCode,200);assert.equal(res.body.ok,true);assert.equal(calls[0].route,'rpc/krug_crm_state_get_session');assert.deepEqual(calls[0].body,{p_session:session});

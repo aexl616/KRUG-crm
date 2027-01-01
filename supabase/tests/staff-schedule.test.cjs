@@ -82,6 +82,31 @@ test('staff scheduling SQL: migrations, schedules, qualification, room, assignme
   await db.exec("update public.services set staff_selection='optional' where id='recording'");
   await assert.rejects(save('u1',profile),/STAFF_SCHEDULE_CONFLICT/);
   const engineerSession=await value("insert into public.crm_staff_sessions(user_id) values('u2') returning token");
+  const poll=token=>value('select public.krug_crm_state_version($1)',[token]);
+  const version=Number(await value('select version from public.crm_shared_state where singleton'));
+  assert.deepEqual(await poll(session),{version});
+  assert.deepEqual(await poll(engineerSession),{version});
+  await assert.rejects(poll('00000000-0000-4000-8000-000000000000'),/CRM_SESSION_INVALID/);
+  assert.equal(await value("select has_function_privilege('anon','public.krug_crm_state_version(uuid)','execute')"),false);
+  await assert.rejects(db.query("select public.krug_crm_state_put_session($1,$2,'{}','test')",[session,version+1]),/CRM_STATE_CONFLICT/);
+  await db.exec('begin');
+  try {
+    const snapshot=token=>value('select public.krug_crm_state_get_session($1)',[token]);
+    const other=await value("insert into public.crm_staff_sessions(user_id) values('u1') returning token");
+    const saved=await snapshot(session);
+    const write=(token,v,data)=>value("select public.krug_crm_state_put_session($1,$2,$3,'test')",[token,v,JSON.stringify(data)]);
+    const changed={...saved.data,expenses:[{id:'audit133',date,amount:345,title:'Аудит'}]};
+    const updated=await write(session,version,changed);
+    assert.equal(updated.version,version+1);
+    assert.equal((await snapshot(other)).data.expenses[0].amount,345);
+    await db.exec('savepoint second_writer');
+    await assert.rejects(write(other,version,saved.data),/CRM_STATE_CONFLICT/);
+    await db.exec('rollback to second_writer');
+    assert.equal((await snapshot(other)).data.expenses.length,1);
+    assert.equal((await snapshot(engineerSession)).data.expenses?.length||0,0);
+    await write(other,updated.version,saved.data);
+    assert.deepEqual((await snapshot(session)).data.expenses,saved.data.expenses??[]);
+  } finally {await db.exec('rollback')}
   await assert.rejects(value('select public.krug_crm_staff_schedule($1,$2)',[engineerSession,'u1']),/CRM_FORBIDDEN/);
   const availability=()=>value('select public.krug_available_slots($1,1,$2)',[date,'recording']);
   let a=await availability();assert.equal(a.staffBySlot['10:00'].defaultStaffId,'u1');

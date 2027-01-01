@@ -24,6 +24,7 @@
 
   function syncLocalUser(remote) {
     if (!remote || typeof state === 'undefined' || !Array.isArray(state.users)) return null;
+    window.KrugCloudState?.prepareSession(remote);
     let user = state.users.find(item => item.id === remote.id);
     if (!user) {
       user = {
@@ -247,6 +248,7 @@
   }
 
   function clearSession({ renderLogin = true } = {}) {
+    window.KrugCloudState?.endSession();
     sessionStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem('krug-app-admin-token');
     sessionStorage.removeItem(SESSION_USER_KEY);
@@ -361,6 +363,7 @@
     const token = sessionToken();
     generation++;
     markSignedOut(true);
+    window.KrugCloudState?.endSession();
     request('logout', {}, { tokenOverride: token }).catch(() => {});
     sessionStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem('krug-app-admin-token');

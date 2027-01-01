@@ -18,8 +18,17 @@
       this.getStorage = getStorage;
       this.key = key;
     }
-    read() { return this.getStorage().getItem(this.key); }
-    write(serialized) { this.getStorage().setItem(this.key, serialized); }
+    read() { return this.live ?? this.getStorage().getItem(this.key); }
+    write(serialized) {
+      if (!this.cloud) return this.getStorage().setItem(this.key, serialized);
+      // Keep the full snapshot in this tab only. Timers still need read-after-write.
+      const prefs = JSON.parse(serialized);
+      for (const key of this.privateFields) delete prefs[key];
+      prefs.sessionUserId = null;
+      if (prefs.access) delete prefs.access.currentUserId;
+      this.getStorage().setItem(this.key, JSON.stringify(prefs));
+      this.live = serialized;
+    }
   }
   class DataStore {
     constructor({adapter, defaults = () => ({}), normalize = value => value, onError = () => {}}) {

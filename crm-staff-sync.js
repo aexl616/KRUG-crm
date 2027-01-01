@@ -21,11 +21,14 @@
       body: JSON.stringify({ action, ...payload })
     });
     const result = await response.json().catch(() => ({}));
+    if(auth!==token())throw Error('Сотрудник сменился. Обновите список.');
     if (!response.ok || !result.ok) {
       const error = new Error(result.message || 'Не удалось обновить сотрудников.');
       error.code = result.error || `HTTP_${response.status}`;
       error.status = response.status;
-      if (response.status === 401) setTimeout(() => window.KrugCrmAuth?.logout?.(), 0);
+      if (response.status === 401) setTimeout(() => {
+        if(auth===token())window.KrugCrmAuth?.validateSession?.();
+      }, 0);
       throw error;
     }
     return result.data;

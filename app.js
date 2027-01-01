@@ -58,28 +58,7 @@ const defaultState = {
   serviceGroups: defaultServiceGroups,
   serviceItems: defaultServiceItems,
   clients: [],
-  payments: [
-    {
-      id: crypto.randomUUID(),
-      date: new Date().toISOString().slice(0, 10),
-      client: "Иван Петров",
-      service: "Запись",
-      amount: 12000,
-      method: "Наличные",
-      comment: "Демо-запись",
-      employee: "AE XL"
-    },
-    {
-      id: crypto.randomUUID(),
-      date: new Date(Date.now() - 86400000 * 3).toISOString().slice(0, 10),
-      client: "Mira",
-      service: "Сведение",
-      amount: 18000,
-      method: "Перевод",
-      comment: "Сингл",
-      employee: "Сотрудник"
-    }
-  ],
+  payments: [],
   bookings: [],
   studioBlocks: [],
   calendarSettings: {

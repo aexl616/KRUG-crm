@@ -25,6 +25,7 @@
 
   function readLocalState() {
     try {
+      if (typeof dataStore !== 'undefined' && dataStore.adapter.cloud) return dataStore.readState() || {};
       const raw = localStorage.getItem(STORAGE_KEY);
       return raw ? JSON.parse(raw) : {};
     } catch {

@@ -69,6 +69,7 @@ jobs:
       - name: Check CRM schedule and Mini App booking in browser
         run: |
           node tests/crm-browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"
+          node tests/audit133-browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"
           node tests/staff-schedule-browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"
           node tests/telegram-browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"
           node apps/miniapp/tests/browser.cjs "$RUNNER_TEMP/krug-browser/node_modules/playwright"

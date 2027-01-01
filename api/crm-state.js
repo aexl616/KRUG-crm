@@ -70,8 +70,14 @@ module.exports = async function handler(req, res) {
         action, enabled:body.enabled, grace:body.grace, id:body.id
       }});
     } else if(action==='version'){
-      const snap=await rpc('krug_crm_state_get_session',{p_session:token});
-      data={version:snap.version};
+      try {
+        data=await rpc('krug_crm_state_version',{p_session:token});
+      } catch(error) {
+        // Keep older deployments usable until the migration is installed.
+        if(!/PGRST202|could not find the function|function .* does not exist/i.test([error.code,error.message,error.details?.code].join(' ')))throw error;
+        const snap=await rpc('krug_crm_state_get_session',{p_session:token});
+        data={version:snap.version};
+      }
     } else if (action === 'get') {
       data = await rpc('krug_crm_state_get_session', { p_session: token });
     } else if (action === 'put') {

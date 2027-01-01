@@ -8,6 +8,9 @@ let expenseSearch = '';
 let expenseEditingId = null;
 let expenseFormOpen = false;
 let financeFeedback = '';
+function expenseFeedback(message) {
+  return globalThis.KrugCloudState?.enabled() ? '' : message;
+}
 const financeEscape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function canManageExpenses() { return Boolean(currentUser()) && isManagerRole(); }
 function financeStats(period=financePeriod,now=undefined) { return KrugFinance.stats(window.Studio11&&isManagerRole()?Studio11.cashState():state,period,now); }
@@ -134,7 +137,7 @@ document.addEventListener('click',event=>{
   if(b.hasAttribute('data-expense-new')&&canManageExpenses()){expenseEditingId=null;expenseFormOpen=true;financeFeedback='';render();document.querySelector('#e-title')?.focus();}
   if(b.hasAttribute('data-expense-close')){expenseFormOpen=false;expenseEditingId=null;render();}
   if(b.dataset.expenseEdit&&canManageExpenses()){if(!state.expenses.some(e=>e.id===b.dataset.expenseEdit))return;view='expenses';expenseEditingId=b.dataset.expenseEdit;expenseFormOpen=true;financeFeedback='';render();document.querySelector('#e-title')?.focus();}
-  if(b.dataset.expenseDelete&&deleteExpense(b.dataset.expenseDelete)){if(expenseEditingId===b.dataset.expenseDelete){expenseFormOpen=false;expenseEditingId=null;}financeFeedback='Расход удалён. Финансовые итоги обновлены.';render();}
+  if(b.dataset.expenseDelete&&deleteExpense(b.dataset.expenseDelete)){if(expenseEditingId===b.dataset.expenseDelete){expenseFormOpen=false;expenseEditingId=null;}financeFeedback=expenseFeedback('Расход удалён. Финансовые итоги обновлены.');render();}
 });
 document.addEventListener('change',event=>{
   const el=event.target;if(!canManageExpenses()&&!(canViewFinance()&&el.hasAttribute('data-finance-period')))return;
@@ -152,6 +155,6 @@ document.addEventListener('input',event=>{if(event.target.hasAttribute('data-exp
 document.addEventListener('submit',event=>{
   const id=event.target.getAttribute('id');if(!['financeExpenseForm','financePlanForm'].includes(id))return;event.preventDefault();
   const data=Object.fromEntries(new FormData(event.target));
-  if(id==='financeExpenseForm'){const result=saveExpense(data,expenseEditingId || '');if(!result.ok){document.querySelector('#expenseError').textContent=result.error;return;}expenseFormOpen=false;expenseEditingId=null;financeFeedback='Расход сохранён. Финансовые итоги обновлены.';render();}
+  if(id==='financeExpenseForm'){const result=saveExpense(data,expenseEditingId || '');if(!result.ok){document.querySelector('#expenseError').textContent=result.error;return;}expenseFormOpen=false;expenseEditingId=null;financeFeedback=expenseFeedback('Расход сохранён. Финансовые итоги обновлены.');render();}
   if(id==='financePlanForm'){if(!saveFinancePlan(data)){financeFeedback='Не удалось сохранить план. Проверьте права и суммы.';}else financeFeedback='План и лимит сохранены.';render();}
 });
